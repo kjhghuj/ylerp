@@ -102,7 +102,7 @@ async function expectSettingSummariesContained(card: Locator) {
         .map(span => { const box = span.getBoundingClientRect(); return { text: span.textContent, top: box.top, bottom: box.bottom }; }) };
   }));
   await test.info().attach('settings-toggle-geometry', { body: JSON.stringify(bounds, null, 2), contentType: 'application/json' });
-  expect(bounds).toHaveLength(4);
+  expect(bounds).toHaveLength(2);
   for (const button of bounds) for (const span of button.spans) {
     expect(span.top, `${button.title}: summary top contained`).toBeGreaterThanOrEqual(button.top - 1);
     expect(span.bottom, `${button.title}: ${span.text} summary bottom contained`).toBeLessThanOrEqual(button.bottom + 1);
@@ -268,6 +268,11 @@ for (const [currency, label, option, field, value, extra] of [
       `${zh.profit.matrix.sites[currency]} (${currency})`);
     const card = cardFor(page, `layout-tiktok-${currency}`);
     await expect(card).toBeVisible();
+    for (const name of ['platformCommissionRate', 'transactionFeeRate', 'damageReturnRate', 'platformCoupon', 'platformCouponRate', 'warehouseOperationFee']) {
+      await expect(card.locator(`input[name="${name}"]`)).toBeVisible();
+    }
+    await expect(card.getByRole('button', { name: '规则与来源', exact: true })).toHaveCount(0);
+    await expect(card.locator('a[href]')).toHaveCount(0);
     const services = card.getByRole('button', { name: tiktok.groupServices, exact: true });
     if (await services.getAttribute('aria-expanded') !== 'true') await services.click();
     await page.screenshot({ path: testInfo.outputPath('tiktok-setting-summaries.png'), fullPage: true });
@@ -291,6 +296,7 @@ for (const [currency, label, option, field, value, extra] of [
       await card.getByRole('switch', { name: tiktok.usAutomaticDirectShipping, exact: true }).click();
       await choose(page, card.getByRole('combobox', { name: tiktok.usDirectCargo, exact: true }), tiktok.usDirectSpecial);
       await expect.poll(() => nodeData(page, currency)).toMatchObject({ shippingCalculationMode: 4, usDirectCargoType: 1 });
+      await expect(card.locator('a[href]')).toHaveCount(0);
     }
     expect(await page.getByRole('combobox').evaluateAll(elements => elements.map(element => element.tagName))).not.toContain('SELECT');
     await page.screenshot({ path: testInfo.outputPath(`tiktok-${currency}-selects.png`), fullPage: true });
@@ -298,3 +304,52 @@ for (const [currency, label, option, field, value, extra] of [
     expect(state.failures).toEqual([]);
   });
 }
+
+test('@acceptance TikTok common inputs and advanced sections fit on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installProfitNodes(page, { tiktok: true });
+  await page.goto('/');
+  await navigate(page, '利润计算');
+  const card = cardFor(page, 'layout-tiktok-MYR');
+
+  await expect(card.locator('input[name="platformCoupon"]')).toBeVisible();
+  const services = card.getByRole('button', { name: tiktok.groupServices, exact: true });
+  await expect(services).toHaveAttribute('aria-expanded', 'false');
+  await expectSettingSummariesContained(card);
+  await services.focus();
+  await page.keyboard.press('Enter');
+  await expect(card.getByRole('combobox', { name: tiktok.bxp, exact: true })).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(services).toHaveAttribute('aria-expanded', 'false');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test('@acceptance TikTok reopens a saved template with the same fees and result', async ({ page }) => {
+  const state = await installProfitNodes(page, { tiktok: true });
+  await page.goto('/');
+  await navigate(page, '利润计算');
+  const card = cardFor(page, 'layout-tiktok-MYR');
+  await card.locator('input[name="platformCommissionRate"]').fill('8.50');
+  await card.getByRole('button', { name: tiktok.groupServices, exact: true }).click();
+  await choose(page, card.getByRole('combobox', { name: tiktok.bxp, exact: true }), tiktok.myBxp);
+  await expect.poll(async () => {
+    const draft = await nodeData(page, 'MYR');
+    return { platformCommissionRate: Number(draft.platformCommissionRate), campaignServiceFeeRate: draft.campaignServiceFeeRate };
+  }).toEqual({
+    platformCommissionRate: 8.5, campaignServiceFeeRate: 4.86,
+  });
+  const expectedProfit = await card.getByRole('button', { name: openDetails, exact: true }).innerText();
+
+  const name = 'TikTok 利润模板验收';
+  await card.getByPlaceholder('存为新模板名', { exact: true }).fill(name);
+  await card.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => state.templateWrites).toMatchObject([{ name, platform: 'tiktok', country: 'MYR' }]);
+  await page.getByRole('button', { name: '添加计算节点', exact: true }).click();
+  await page.getByRole('button', { name: new RegExp(name) }).click();
+
+  const reopened = page.locator('[data-profit-node]').filter({ hasText: name });
+  await expect(reopened.locator('input[name="platformCommissionRate"]')).toHaveValue('8.50');
+  await expect(reopened.getByRole('button', { name: openDetails, exact: true })).toHaveText(expectedProfit, { useInnerText: true });
+  await reopened.getByRole('button', { name: tiktok.groupServices, exact: true }).click();
+  await expect(reopened.getByRole('combobox', { name: tiktok.bxp, exact: true })).toHaveText(tiktok.myBxp);
+});

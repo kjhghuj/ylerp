@@ -24,9 +24,7 @@ const choose = async (label: string, option: string) => {
 
 const groupNames = {
   logistics: '物流结算',
-  discounts: '优惠与货损',
   services: '平台服务费',
-  rules: '规则与来源',
 } as const;
 
 const groupButton = (name: string) => screen.getByRole('button', { name });
@@ -57,6 +55,34 @@ const propsFor = (currency: string) => {
 };
 
 describe('TK template interface', () => {
+  it.each(['MYR', 'PHP', 'USD'])('puts common fields on the %s card without showing rules or sources', currency => {
+    const props = propsFor(currency);
+    render(<PlatformCard {...props} />);
+
+    for (const name of ['platformCommissionRate', 'transactionFeeRate', 'damageReturnRate',
+      'platformCoupon', 'platformCouponRate', 'affiliateCommissionRate', 'warehouseOperationFee']) {
+      expect(field(name)).toBeVisible();
+      expect(document.querySelectorAll(`input[name="${name}"]`)).toHaveLength(1);
+    }
+    for (const title of [groupNames.logistics, groupNames.services]) {
+      expect(groupButton(title)).toHaveAttribute('aria-expanded', 'false');
+    }
+    expect(screen.queryByRole('button', { name: '优惠与货损' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '规则与来源' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('makes saved template freight rates directly editable', () => {
+    const props = propsFor('MYR');
+    render(<PlatformCard {...props} data={{ ...props.data, shippingCalculationMode: 0 }} />);
+
+    for (const name of ['firstWeight', 'baseShippingFee', 'extraShippingFee', 'crossBorderFee']) {
+      expect(field(name)).toBeVisible();
+      expect(document.querySelectorAll(`input[name="${name}"]`)).toHaveLength(1);
+    }
+    expect(groupButton(groupNames.logistics)).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it.each([
     ['THB', 'growthGroup', 'electronics', 6.96, { growthServiceFeeRate: 6.96 }],
     ['MYR', 'bxp', 'myBxp', 4.86, { campaignServiceFeeRate: 4.86, campaignServiceFeeCap: 0 }],
@@ -92,7 +118,7 @@ describe('TK template interface', () => {
     expect(props.onUpdate).toHaveBeenCalledExactlyOnceWith(props.nodeId, { usLocalDeliveryMode: 4 });
   });
 
-  it('prefills the cross-border commission and offers optional US campaign fees with official sources', async () => {
+  it('prefills the cross-border commission and offers optional US campaign fees', async () => {
     const props = propsFor('USD');
     const node = createTiktokNode('USD', '跨境');
     render(<PlatformCard {...props} nodeName={node.name} data={node.data} templateData={node.persistedData} useLocalCurrency />);
@@ -106,11 +132,7 @@ describe('TK template interface', () => {
     expect(campaign).toHaveTextContent(zh.profit.tiktok.usNoCampaign);
     await choose(zh.profit.tiktok.usCampaignProgram, zh.profit.tiktok.usStandardCampaign);
     expect(props.onUpdate).toHaveBeenLastCalledWith(props.nodeId, { campaignServiceFeeRate: 1, campaignServiceFeeCap: 0 });
-    openGroup(groupNames.rules);
-    expect(screen.getByText(zh.profit.tiktok.usCrossBorderFeeHint)).toBeVisible();
-    expect(screen.queryByText(zh.profit.tiktok.usHint)).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: `${zh.profit.tiktok.usCrossBorderFeeSource} · 2026-02-11` })).toHaveAttribute('href', expect.stringContaining('140687984494338'));
-    expect(screen.getByRole('link', { name: zh.profit.tiktok.usCampaignFeeSource })).toHaveAttribute('href', expect.stringContaining('2333066828973825'));
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('opts into official mainland US direct shipping by weight without adding saved head or local costs', () => {
@@ -123,7 +145,8 @@ describe('TK template interface', () => {
     expect(screen.getByRole('switch', { name: zh.profit.tiktok.usAutomaticDirectShipping })).toBeChecked();
     expect(screen.getByText(`${zh.profit.tiktok.usTotalShippingQuote}: 9.45 USD`)).toBeVisible();
     expect(screen.getByText(zh.profit.tiktok.usDirectIncluded)).toBeVisible();
-    expect(screen.getByRole('link', { name: `${zh.profit.tiktok.usDirectRateSource} · 2025-01-16` })).toHaveAttribute('href', expect.stringContaining('6765399766419201'));
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.queryByText(/2025-01-16|2026-06-02/)).not.toBeInTheDocument();
     expect(groupButton(groupNames.logistics)).toHaveAttribute('aria-expanded', 'false');
     expect(groupButton(groupNames.logistics)).not.toHaveTextContent('尾程');
     expect(field('usDirectExtraFee')).not.toBeVisible();
@@ -174,12 +197,7 @@ describe('TK template interface', () => {
     openGroup(groupNames.services);
     expect(field('transactionFeeRate')).toHaveValue('0.00');
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-    openGroup(groupNames.rules);
-    expect(screen.getByText(zh.profit.tiktok.usHint)).toBeInTheDocument();
-    expect(screen.getByText(zh.profit.tiktok.usBases)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: zh.profit.tiktok.category })).toHaveAttribute('href', expect.stringContaining('seller-us.tiktok.com'));
-    expect(screen.getByRole('link', { name: zh.profit.tiktok.affiliate })).toHaveAttribute('href', expect.stringContaining('2336057241700098'));
-    expect(screen.queryByText(zh.profit.tiktok.bases)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(props.onUpdate).not.toHaveBeenCalled();
   });
 
@@ -198,7 +216,7 @@ describe('TK template interface', () => {
     expect(groupButton(groupNames.logistics)).toHaveTextContent('本地配送 3.69 USD');
     expect(groupButton(groupNames.logistics)).not.toHaveTextContent('尾程');
     expect(field('usHeadFreightFee')).not.toBeVisible();
-    expect(screen.getByRole('link', { name: `${zh.profit.tiktok.usLocalRateSource} · 2026-10-04` })).toHaveAttribute('href', expect.stringContaining('6744662208792321'));
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
     rerender(<PlatformCard {...props} data={{ ...data, usShippingDate: 20261005 }} useLocalCurrency />);
     expect(screen.getByText(`${zh.profit.tiktok.usTotalShippingQuote}: 6.39 USD`)).toBeVisible();
     expect(props.onUpdate).not.toHaveBeenCalled();
@@ -244,7 +262,7 @@ describe('TK template interface', () => {
     rerender(<PlatformCard {...props} data={{ ...data, usLocalDeliveryMode: 4 }} useLocalCurrency />);
     expect(screen.getByText(`${zh.profit.tiktok.usTotalShippingQuote}: 2.00 USD`)).toBeVisible();
     expect(document.querySelector('input[name="lastMileFee"]')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: zh.profit.tiktok.usLocalRateSource })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('exposes LIVE dimensions, destination and date while preserving values through folding and mode changes', async () => {
@@ -291,15 +309,12 @@ describe('TK template interface', () => {
     expect(props.onUpdate).not.toHaveBeenCalled();
   });
 
-  it('provides US local-rate scope and official calculator links in the folded rules', () => {
+  it('keeps both US settings panels free of source links when opened', () => {
     const props = propsFor('USD');
     render(<PlatformCard {...props} />);
-    expect(groupButton(groupNames.rules)).toHaveAttribute('aria-expanded', 'false');
-    openGroup(groupNames.rules);
-    expect(screen.getByText(zh.profit.tiktok.usLocalShippingRules)).toBeVisible();
-    expect(screen.getByText(zh.profit.tiktok.usShippingExtras)).toBeVisible();
-    expect(screen.getByRole('link', { name: zh.profit.tiktok.usShippingCalculator })).toHaveAttribute('href', expect.stringContaining('shipping-calculator?shop_region=US'));
-    expect(screen.getByRole('link', { name: zh.profit.tiktok.usPeakSource })).toHaveAttribute('href', expect.stringContaining('4797361814980370'));
+    openGroup(groupNames.logistics);
+    openGroup(groupNames.services);
+    expect(screen.queryByRole('link', { hidden: true })).not.toBeInTheDocument();
     expect(props.onUpdate).not.toHaveBeenCalled();
   });
 
@@ -313,8 +328,6 @@ describe('TK template interface', () => {
     openGroup(groupNames.services);
     await choose(zh.profit.tiktok.bxp, zh.profit.tiktok.campaignHigh);
     expect(props.onUpdate).toHaveBeenLastCalledWith(props.nodeId, { campaignServiceFeeRate: 6.54, campaignServiceFeeCap: 30 });
-    openGroup(groupNames.rules);
-    expect(screen.getByRole('link', { name: zh.profit.tiktok.category })).toHaveAttribute('href', expect.stringContaining('2161524467910401'));
   });
 
   it('shows the current Philippine growth choices and local fixed fee', async () => {
@@ -336,18 +349,14 @@ describe('TK template interface', () => {
     expect(within(dialog).getByText(zh.profit.tiktok.transactionBase)).toBeInTheDocument();
   });
 
-  it('warns about unverified Indonesian rules and keeps future BNPL out of the current preset', () => {
+  it('offers manual shipping on unsupported routes and retains the MYR transaction preset', () => {
     const id = propsFor('IDR');
     const { unmount } = render(<PlatformCard {...id} />);
-    openGroup(groupNames.rules);
-    expect(screen.getByText(zh.profit.tiktok.manualWarning)).toBeInTheDocument();
+    expect(screen.getByText(zh.profit.tiktok.compactUnsupportedShipping)).toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     unmount();
     const my = propsFor('MYR');
     render(<PlatformCard {...my} />);
-    openGroup(groupNames.rules);
-    expect(screen.getByText(zh.profit.tiktok.bnplHint)).toBeInTheDocument();
-    openGroup(groupNames.services);
     expect(field('transactionFeeRate')).toHaveValue('3.78');
   });
 
@@ -392,8 +401,8 @@ describe('TK template interface', () => {
     expect(field('affiliateCommissionRate')).toBeVisible();
     expect(screen.getByRole('switch', { name: zh.profit.tiktok.automaticShipping })).toBeVisible();
     expect(screen.getByText(`${zh.profit.tiktok.shippingQuote}: ¥26.50`)).toBeVisible();
-    expect(field('transactionFeeRate')).not.toBeVisible();
-    expect(field('platformCoupon')).not.toBeVisible();
+    expect(field('tiktokOrderFee')).not.toBeVisible();
+    expect(field('lastMileFee')).not.toBeVisible();
     expect(screen.queryByRole('combobox', { name: zh.profit.tiktok.growthGroup })).not.toBeInTheDocument();
     expect(props.onUpdate).not.toHaveBeenCalled();
   });
@@ -410,8 +419,8 @@ describe('TK template interface', () => {
     }
     expect(groupButton(groupNames.logistics)).toHaveTextContent('7');
     expect(groupButton(groupNames.logistics)).toHaveTextContent('5');
-    expect(groupButton(groupNames.discounts)).toHaveTextContent('20');
-    expect(groupButton(groupNames.discounts)).toHaveTextContent('4');
+    expect(field('platformCoupon')).toHaveValue('20.00');
+    expect(field('damageReturnRate')).toHaveValue('4.00');
     expect(groupButton(groupNames.services)).toHaveTextContent('4.86');
     expect(props.onUpdate).not.toHaveBeenCalled();
   });
@@ -444,17 +453,15 @@ describe('TK template interface', () => {
     expect(props.onUpdate).not.toHaveBeenCalled();
   });
 
-  it('retains a valid focused coupon percentage draft when folding its group', () => {
+  it('retains a focused coupon percentage draft when toggling advanced settings', () => {
     const props = propsFor('MYR');
     render(<PlatformCard {...props} />);
-    openGroup(groupNames.discounts);
     const input = field('platformCouponRate');
     input.focus();
     fireEvent.change(input, { target: { value: '15.0' } });
     props.onUpdate.mockClear();
-    fireEvent.blur(input, { relatedTarget: groupButton(groupNames.discounts) });
-    fireEvent.click(groupButton(groupNames.discounts));
-    openGroup(groupNames.discounts);
+    fireEvent.blur(input, { relatedTarget: groupButton(groupNames.logistics) });
+    openGroup(groupNames.logistics);
     expect(input).toHaveValue('15.0');
     expect(props.onUpdate).not.toHaveBeenCalled();
   });
@@ -467,7 +474,6 @@ describe('TK template interface', () => {
     openGroup(groupNames.services);
     expect(groupPanel(groupNames.logistics)).toBeVisible();
     expect(groupPanel(groupNames.services)).toBeVisible();
-    expect(groupButton(groupNames.discounts)).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(groupButton(groupNames.logistics));
     expect(groupPanel(groupNames.logistics)).not.toBeVisible();
     expect(groupPanel(groupNames.services)).toBeVisible();
@@ -495,31 +501,27 @@ describe('TK template interface', () => {
     render(<PlatformCard {...props} useLocalCurrency />);
     openGroup(groupNames.logistics);
     fireEvent.change(field('buyerShippingFee'), { target: { value: '12.30' } });
-    openGroup(groupNames.discounts);
     fireEvent.change(field('platformCouponRate'), { target: { value: '15.0' } });
     props.onUpdate.mockClear();
 
     fireEvent.click(groupButton(groupNames.logistics));
-    fireEvent.click(groupButton(groupNames.discounts));
     expect(field('buyerShippingFee')).toHaveValue('12.30');
     expect(field('platformCouponRate')).toHaveValue('15.0');
+    expect(field('platformCouponRate')).toBeVisible();
     openGroup(groupNames.logistics);
-    openGroup(groupNames.discounts);
     expect(field('buyerShippingFee')).toHaveValue('12.30');
     expect(field('platformCouponRate')).toHaveValue('15.0');
     expect(props.onUpdate).not.toHaveBeenCalled();
   });
 
-  it('opens the discount group for an invalid local coupon percentage draft', () => {
+  it('shows an invalid coupon percentage draft inline', () => {
     const props = propsFor('MYR');
     const onInputValidationChange = vi.fn();
     render(<PlatformCard {...props} onInputValidationChange={onInputValidationChange} />);
-    expect(groupButton(groupNames.discounts)).toHaveAttribute('aria-expanded', 'false');
-    // Inputs remain mounted when folded; validate local editing state independently of stored data.
+    expect(field('platformCouponRate')).toBeVisible();
     fireEvent.change(field('platformCouponRate'), { target: { value: '101' } });
     fireEvent.blur(field('platformCouponRate'));
 
-    expect(groupButton(groupNames.discounts)).toHaveAttribute('aria-expanded', 'true');
     expect(field('platformCouponRate')).toBeVisible();
     expect(field('platformCouponRate')).toHaveValue('101');
     expect(field('platformCouponRate')).toHaveAttribute('aria-invalid', 'true');
@@ -533,7 +535,6 @@ describe('TK template interface', () => {
     { mode: 2, name: 'lastMileFee', group: groupNames.logistics },
     { mode: 0, name: 'manualShippingFee', group: groupNames.logistics },
     { mode: 1, name: 'affiliateProductTax', group: groupNames.services },
-    { mode: 1, name: 'platformCoupon', group: groupNames.discounts },
   ])('reveals invalid $name for correction in shipping mode $mode', ({ mode, name, group }) => {
     const props = propsFor('MYR');
     render(<PlatformCard {...props} data={{ ...props.data, shippingCalculationMode: mode,
@@ -546,13 +547,14 @@ describe('TK template interface', () => {
     expect(props.onUpdate).not.toHaveBeenCalled();
   });
 
-  it('opens the appropriate group when parent validation adds a coupon rate error', () => {
+  it('shows a parent coupon validation error while both advanced panels stay closed', () => {
     const props = propsFor('MYR');
     const { rerender } = render(<PlatformCard {...props} />);
-    expect(groupButton(groupNames.discounts)).toHaveAttribute('aria-expanded', 'false');
     rerender(<PlatformCard {...props} inputErrors={{ platformCouponRate: zh.profit.errors.inputFinite }} />);
 
-    expect(groupButton(groupNames.discounts)).toHaveAttribute('aria-expanded', 'true');
+    for (const name of Object.values(groupNames)) {
+      expect(groupButton(name)).toHaveAttribute('aria-expanded', 'false');
+    }
     expect(field('platformCouponRate')).toBeVisible();
     expect(field('platformCouponRate')).toHaveAttribute('aria-invalid', 'true');
     expect(props.onUpdate).not.toHaveBeenCalled();
@@ -572,7 +574,6 @@ describe('TK template interface', () => {
     expect(screen.getByRole('button', { name: zh.profit.tiktok.cancelUpgrade })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: zh.profit.tiktok.cancelUpgrade }));
     expect(onCancelUpgrade).toHaveBeenCalledWith(props.nodeId);
-    expect(groupButton(groupNames.rules)).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('retains the expanded input layout for other platforms', () => {

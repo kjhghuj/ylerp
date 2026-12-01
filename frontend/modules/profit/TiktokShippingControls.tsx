@@ -10,17 +10,11 @@ export interface ShippingQuotePreview {
     amountCNY: number;
     amountLocal: number;
     billableWeightGrams: number | null;
-    sourceUrl: string | null;
-    effectiveDate: string;
-    sourceRevision?: string;
-    routeLabel: string;
-    scope?: 'usSegments' | 'usDirect';
     headFreightFeeLocal?: number;
     headFreightFeeCNY?: number;
     localDeliveryFeeLocal?: number;
     localDeliveryFeeCNY?: number;
     isOfficialLocalQuote?: boolean;
-    shippingDate?: string;
 }
 
 interface TiktokShippingControlsProps {
@@ -33,14 +27,13 @@ interface TiktokShippingControlsProps {
     quote: ShippingQuotePreview | null;
     quoteError?: string;
     actualShippingFeeLocal: number | null;
-    compact?: boolean;
     onUpdate: (partial: Partial<NodeData>) => void;
     renderInput: (key: string) => React.ReactNode;
 }
 
 export const TiktokShippingControls: React.FC<TiktokShippingControlsProps> = ({
     data, strings, currency, useLocalCurrency, supported, quote, quoteError,
-    actualShippingFeeLocal, compact = false, usSegmentedSupported = true, onUpdate, renderInput,
+    actualShippingFeeLocal, usSegmentedSupported = true, onUpdate, renderInput,
 }) => {
     const t = strings.tiktok;
     const mode = Number(data.shippingCalculationMode ?? 0);
@@ -52,7 +45,7 @@ export const TiktokShippingControls: React.FC<TiktokShippingControlsProps> = ({
     const isUS = currency === 'USD';
     const isTemplateMode = mode === 0 || !(isUS ? [0, 1, 2, 3, 4] : [0, 1, 2]).includes(mode);
     const formatAmount = (local: number, cny: number) => useLocalCurrency ? `${local.toFixed(2)} ${currency}` : `¥${cny.toFixed(2)}`;
-    return <div className={`rounded-xl border border-border bg-accent/50 ${compact ? 'p-2 space-y-1.5' : 'p-3 mb-3 space-y-2'}`}>
+    return <div className="rounded-lg border border-border bg-muted/40 p-2 space-y-1.5">
         {isUS ? <div className="flex flex-wrap items-center justify-between gap-1">
             <span className="text-xs font-bold text-foreground">{mode === 4 ? t.usDirectShipping : mode === 3 ? t.usSegmentedShipping : t.usManualShipping}</span>
             {mode === 3 ? <Button variant="ghost" size="sm" type="button" onClick={switchToManual} className="text-xs font-bold text-primary underline">{t.switchManualShipping}</Button>
@@ -72,22 +65,18 @@ export const TiktokShippingControls: React.FC<TiktokShippingControlsProps> = ({
             {t.usAutomaticDirectShipping}
         </label>}
         {isUS && mode !== 3 && mode !== 4 && <p className="text-xs text-muted-foreground">{t.usShippingHint}</p>}
-        {!supported && !isUS && <p className="text-xs text-warning">{compact ? t.compactUnsupportedShipping : t.unsupportedShipping}</p>}
+        {!supported && !isUS && <p className="text-xs text-warning">{t.compactUnsupportedShipping}</p>}
         {!supported && mode === 1 && <Button variant="ghost" size="sm" type="button" onClick={switchToManual} className="text-xs font-bold text-primary underline">{t.switchManualShipping}</Button>}
-        {isTemplateMode && <div className={compact ? 'flex flex-wrap items-center gap-x-2 gap-y-1' : 'space-y-2'}>
-            <p className="text-xs text-muted-foreground">{compact ? t.compactTemplateShippingHint : t.templateShippingHint}</p>
+        {isTemplateMode && <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <p className="text-xs text-muted-foreground">{t.compactTemplateShippingHint}</p>
             <Button variant="ghost" size="sm" type="button" onClick={switchToManual} className="text-xs font-bold text-primary underline">{t.switchManualShipping}</Button>
         </div>}
-        {mode === 2 && <>
-            {!compact && <p className="text-xs text-muted-foreground">{t.manualShippingHint}</p>}
-            <div className="max-w-xs">{renderInput('manualShippingFee')}</div>
-        </>}
+        {mode === 2 && <div className="grid grid-cols-2 gap-x-3 gap-y-2">{renderInput('manualShippingFee')}</div>}
         {isUS && mode === 4 && <>
             {quote ? <>
                 <p className="text-sm font-bold text-primary">{t.usTotalShippingQuote}: {formatAmount(quote.amountLocal, quote.amountCNY)}</p>
                 <p className="text-xs text-muted-foreground">{t.shippingWeight}: {quote.billableWeightGrams} g</p>
                 <p className="text-xs text-muted-foreground">{t.usDirectIncluded}</p>
-                {quote.sourceUrl && <a href={quote.sourceUrl} target="_blank" rel="noreferrer" className="inline-block text-xs text-primary underline">{t.usDirectRateSource} · {quote.effectiveDate}</a>}
             </> : <p className="text-xs text-warning" role={quoteError ? 'alert' : undefined}>{quoteError || t.shippingWeightRequired}</p>}
         </>}
         {isUS && mode === 3 && <>
@@ -98,22 +87,18 @@ export const TiktokShippingControls: React.FC<TiktokShippingControlsProps> = ({
                     <p className="text-xs text-muted-foreground">{t.usHeadFreight}: {formatAmount(quote.headFreightFeeLocal, quote.headFreightFeeCNY)} · {t.usLocalDelivery}: {formatAmount(quote.localDeliveryFeeLocal, quote.localDeliveryFeeCNY)}</p>}
                 {quote.billableWeightGrams !== null && <p className="text-xs text-muted-foreground">{t.shippingWeight}: {Math.round(quote.billableWeightGrams)} g</p>}
                 <p className="text-xs text-muted-foreground">{quote.isOfficialLocalQuote ? t.usQuoteOfficialLocal : t.usQuoteManualLocal}</p>
-                {quote.sourceUrl && <a href={quote.sourceUrl} target="_blank" rel="noreferrer" className="inline-block text-xs text-primary underline">{t.usLocalRateSource}{quote.shippingDate ? ` · ${quote.shippingDate}` : ''}</a>}
             </> : <p className="text-xs text-warning" role={quoteError ? 'alert' : undefined}>{quoteError || t.usQuoteRequired}</p>}
         </>}
         {mode === 1 && supported && <>
-            {!compact && <p className="text-xs text-muted-foreground">{t.automaticShippingHint}</p>}
             {quote ? <>
-                <div className={compact ? 'flex flex-wrap items-baseline gap-x-2 gap-y-1' : undefined}>
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                     <p className="text-sm font-bold text-primary">
-                        {t.shippingQuote}: {useLocalCurrency ? `${quote.amountLocal.toFixed(2)} ${currency}` : `¥${quote.amountCNY.toFixed(2)}`}
+                        {t.shippingQuote}: {formatAmount(quote.amountLocal, quote.amountCNY)}
                     </p>
-                    <p className="text-xs text-muted-foreground">{t.shippingWeight}: {quote.billableWeightGrams} g{!compact && ` · ${quote.routeLabel}`}</p>
+                    <p className="text-xs text-muted-foreground">{t.shippingWeight}: {quote.billableWeightGrams} g</p>
                 </div>
-                {compact ? <p className="text-xs text-muted-foreground">{t.compactShippingHint}</p> : quote.sourceUrl &&
-                    <a href={quote.sourceUrl} target="_blank" rel="noreferrer" className="text-xs text-primary underline">{t.shippingRateSource} · {quote.sourceRevision ?? quote.effectiveDate}</a>}
+                <p className="text-xs text-muted-foreground">{t.compactShippingHint}</p>
             </> : <p className="text-xs text-warning" role={quoteError ? 'alert' : undefined}>{quoteError || t.shippingWeightRequired}</p>}
-            {!compact && <div className="max-w-xs">{renderInput('lastMileFee')}</div>}
         </>}
     </div>;
 };

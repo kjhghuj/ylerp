@@ -26,11 +26,11 @@ import {
 } from './profit/platformCoupon';
 import { formatCurrencyAmount } from './profit/currencyRounding';
 import { ProfitBreakdown } from './profit/ProfitBreakdown';
-import { getProfitCalculationContext, TIKTOK_PRESETS, getTiktokAffiliateSource, TIKTOK_US_CROSS_BORDER_FEE_SOURCE, TIKTOK_US_CAMPAIGN_FEE_SOURCE, TIKTOK_US_STANDARD_CAMPAIGN_SOURCE } from './profit/tiktokFeePolicy';
+import { getProfitCalculationContext } from './profit/tiktokFeePolicy';
 import { TiktokShippingControls, type ShippingQuotePreview } from './profit/TiktokShippingControls';
 import { getTiktokShippingRate, quoteTiktokCrossBorderShipping } from './profit/tiktokShippingRates';
-import { quoteTiktokUSShipping, TiktokUSShippingError, TIKTOK_US_SHIPPING_SOURCE_URL, TIKTOK_US_LIVE_SOURCE_URL, TIKTOK_US_CBT_SOURCE_URL, TIKTOK_US_PEAK_SOURCE_URL, TIKTOK_US_SHIPPING_CALCULATOR_URL, TIKTOK_US_SHIPPING_VERIFIED_AT } from './profit/tiktokUSShipping';
-import { quoteTiktokUSDirectShipping, TIKTOK_US_DIRECT_SOURCE_URL, TIKTOK_US_DIRECT_EFFECTIVE_FROM, TIKTOK_US_DIRECT_SOURCE_UPDATED_AT } from './profit/tiktokUSDirectShipping';
+import { quoteTiktokUSShipping, TiktokUSShippingError } from './profit/tiktokUSShipping';
+import { quoteTiktokUSDirectShipping } from './profit/tiktokUSDirectShipping';
 import { TiktokSettingsGroup } from './profit/TiktokSettingsGroup';
 
 type ProfitStrings = typeof translations['zh']['profit'];
@@ -116,10 +116,8 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
                 if (!weight.ok) return { supported: true, quote: null, error: t.tiktok.usDirectWeightError };
                 const quote = quoteTiktokUSDirectShipping(node.value, weight.value);
                 if (!Number.isFinite(quote.totalFeeLocal / safeRate)) return { supported: true, quote: null, error: t.errors.inputFinite };
-                return { supported: true, quote: { scope: 'usDirect', amountLocal: quote.totalFeeLocal,
-                    amountCNY: quote.totalFeeLocal / safeRate, billableWeightGrams: quote.billableWeightGrams,
-                    sourceUrl: TIKTOK_US_DIRECT_SOURCE_URL, effectiveDate: TIKTOK_US_DIRECT_EFFECTIVE_FROM,
-                    sourceRevision: TIKTOK_US_DIRECT_SOURCE_UPDATED_AT, routeLabel: t.tiktok.usDirectShipping } };
+                return { supported: true, quote: { amountLocal: quote.totalFeeLocal,
+                    amountCNY: quote.totalFeeLocal / safeRate, billableWeightGrams: quote.billableWeightGrams } };
             } catch (error) {
                 return { supported: true, quote: null, error: error instanceof TiktokUSShippingError && error.issue.field === 'productWeight'
                     ? t.tiktok.usDirectWeightError : t.errors.inputValidationFailed };
@@ -138,12 +136,10 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
                     return { supported: false, quote: null, error: t.errors.inputFinite };
                 }
                 return { supported: false, quote: {
-                    scope: 'usSegments', amountLocal: quote.totalFeeLocal, amountCNY: quote.totalFeeLocal / safeRate,
+                    amountLocal: quote.totalFeeLocal, amountCNY: quote.totalFeeLocal / safeRate,
                     headFreightFeeLocal: quote.headFreightFeeLocal, headFreightFeeCNY: quote.headFreightFeeLocal / safeRate,
                     localDeliveryFeeLocal: quote.localDeliveryFeeLocal, localDeliveryFeeCNY: quote.localDeliveryFeeLocal / safeRate,
-                    billableWeightGrams: quote.billableWeightGrams, sourceUrl: quote.sourceUrl,
-                    effectiveDate: TIKTOK_US_SHIPPING_VERIFIED_AT, routeLabel: t.tiktok.usSegmentedShipping,
-                    isOfficialLocalQuote: quote.isOfficialLocalQuote, shippingDate: quote.shippingDate,
+                    billableWeightGrams: quote.billableWeightGrams, isOfficialLocalQuote: quote.isOfficialLocalQuote,
                 } };
             } catch (error) {
                 const field = error instanceof TiktokUSShippingError ? error.issue.field : '';
@@ -166,8 +162,7 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
         const quote = quoteTiktokCrossBorderShipping(country, weight.value);
         return { supported: true, quote: {
             amountLocal: quote.crossBorderFeeLocal, amountCNY: quote.crossBorderFeeLocal / safeRate,
-            billableWeightGrams: quote.billableWeightGrams, sourceUrl: rate.sourceUrl,
-            effectiveDate: rate.effectiveFrom, sourceRevision: rate.sourceRevision, routeLabel: t.tiktok.shippingRoute,
+            billableWeightGrams: quote.billableWeightGrams,
         } };
     }, [platform, country, data, globalInputs.productWeight, safeRate, t]);
 
@@ -478,7 +473,7 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
     }, [nodeId, onInputValidationChange, parsedEditingCouponRate]);
 
     const renderPlatformCouponRateInput = () => (
-        <div className="col-span-1 min-w-0">
+        <div key="platformCouponRate" className="col-span-1 min-w-0">
             <label className="block text-xs font-bold text-muted-foreground mb-0.5 truncate">
                 {t.inputs.platformCouponRate}
             </label>
@@ -530,10 +525,8 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
     );
 
     const shippingMode = Number(data.shippingCalculationMode ?? 0);
-    const logisticsKeys = ['lastMileFee', 'buyerShippingFee', 'shippingSubsidy', 'warehouseOperationFee', 'firstWeight', 'baseShippingFee', 'extraShippingFee', 'crossBorderFee', 'manualShippingFee', 'shippingCalculationMode'];
-    const usLogisticsKeys = US_LOGISTICS_KEYS;
-    const discountKeys = ['platformCoupon', 'platformCouponRate', 'damageReturnRate'];
-    const serviceKeys = ['transactionFeeRate', 'tiktokOrderFee', 'affiliateProductTax', 'growthServiceFeeRate', 'growthServiceFeeCap', 'shippingServiceFeeRate', 'shippingServiceFeeCap', 'campaignServiceFeeRate', 'campaignServiceFeeCap', 'mdvServiceFeeRate', 'fssServiceFeeRate', 'ccbServiceFeeRate', 'vatRate', 'corporateIncomeTaxRate'];
+    const renderBaseInputs = () => config.fields.base.map(key => key === 'platformCouponRate' ? renderPlatformCouponRateInput() : renderInput(key));
+    const serviceKeys = ['tiktokOrderFee', 'affiliateProductTax', 'growthServiceFeeRate', 'growthServiceFeeCap', 'shippingServiceFeeRate', 'shippingServiceFeeCap', 'campaignServiceFeeRate', 'campaignServiceFeeCap', 'mdvServiceFeeRate', 'fssServiceFeeRate', 'ccbServiceFeeRate', 'vatRate', 'corporateIncomeTaxRate'];
     const hasFieldError = (keys: string[]) => keys.some(key => Boolean(resolvedInputErrors[key]));
     const moneySummary = (value: unknown, fromCNY = false) => {
         const parsed = parseCanonicalProfitNumber(value, { field: 'summary', ...(fromCNY ? {} : { min: 0 }) });
@@ -563,32 +556,31 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
         ] : shippingMode !== 2 ? [`${t.tiktok.summaryLastMile} ${moneySummary(data.lastMileFee)}`] : []),
         ...(isTiktok && positive('buyerShippingFee') ? [`${t.tiktok.summaryBuyerShipping} ${moneySummary(data.buyerShippingFee)}`] : []),
         ...(isTiktok && positive('shippingSubsidy') ? [`${t.tiktok.summarySubsidy} ${moneySummary(data.shippingSubsidy)}`] : []),
-        ...(positive('warehouseOperationFee') ? [`${t.tiktok.summaryWarehouse} ${moneySummary(data.warehouseOperationFee)}`] : []),
     ].join(' · ');
     const servicesSummary = [
         ...(isTiktok && (country === 'MYR' || country === 'SGD') ? [positive('campaignServiceFeeRate') ? rateAndCapSummary('BXP', 'campaignServiceFeeRate', 'campaignServiceFeeCap') : t.tiktok.summaryNoBxp] : []),
         ...(isTiktok && (country === 'THB' || country === 'PHP' || positive('growthServiceFeeRate')) ? [rateAndCapSummary(t.tiktok.summaryGrowth, 'growthServiceFeeRate', 'growthServiceFeeCap')] : []),
         ...(isTiktok && positive('shippingServiceFeeRate') ? [rateAndCapSummary(t.tiktok.shippingServiceFee, 'shippingServiceFeeRate', 'shippingServiceFeeCap')] : []),
-        `${t.tiktok.summaryTransaction} ${percentSummary(data.transactionFeeRate)}`,
         ...(isTiktok ? [`${t.tiktok.summaryOrder} ${moneySummary(data.tiktokOrderFee)}`] : []),
         ...(isTiktok && !(country === 'MYR' || country === 'SGD') && positive('campaignServiceFeeRate') ? [rateAndCapSummary(t.tiktok.summaryCampaign, 'campaignServiceFeeRate', 'campaignServiceFeeCap')] : []),
         ...(isTiktok && positive('affiliateProductTax') ? [`${t.inputs.affiliateProductTax} ${moneySummary(data.affiliateProductTax)}`] : []),
         ...(['growth', 'shipping', 'campaign'].flatMap(fee => isTiktok && positive(`${fee}ServiceFeeCap`) && !positive(`${fee}ServiceFeeRate`)
             ? [`${t.inputs[`${fee}ServiceFeeCap`]} ${moneySummary(data[`${fee}ServiceFeeCap`])}`] : [])),
     ].join(' · ');
-    const logisticsInputs = logisticsKeys.filter(key => {
-        // Keep invalid inactive fields reachable without changing what is charged.
+    // Keep invalid inactive fields reachable without rendering a second copy of a visible input.
+    const logisticsInputs = [
+        'lastMileFee', 'buyerShippingFee', 'shippingSubsidy', 'manualShippingFee',
+        ...(!useTemplateShipping ? config.fields.shipping : []),
+    ].filter(key => {
         if (key === 'manualShippingFee') return shippingMode !== 2 && Boolean(resolvedInputErrors[key]);
-        if (key === 'shippingCalculationMode') return false;
         if (resolvedInputErrors[key]) return true;
-        if (key === 'warehouseOperationFee') return config.fields.services.includes(key);
         if (key === 'buyerShippingFee' || key === 'shippingSubsidy') return isTiktok;
         if (key === 'lastMileFee') return shippingMode === 3 && country === 'USD' && Number(data.usLocalDeliveryMode) === 1
             || shippingMode === 1 || useTemplateShipping && (isTiktok || country === 'SGD' && usesAutomaticLastMileFee);
-        return useTemplateShipping && config.fields.shipping.includes(key);
+        return false;
     });
     const serviceInputs = serviceKeys.filter(key => Boolean(resolvedInputErrors[key])
-        || key === 'transactionFeeRate' || isTiktok && !['mdvServiceFeeRate', 'fssServiceFeeRate', 'ccbServiceFeeRate', 'vatRate', 'corporateIncomeTaxRate'].includes(key));
+        || isTiktok && !['mdvServiceFeeRate', 'fssServiceFeeRate', 'ccbServiceFeeRate', 'vatRate', 'corporateIncomeTaxRate'].includes(key));
 
     const renderUSSelect = (key: string, label: string, options: Array<[number, string]>) => {
         const value = String(data[key] ?? 0);
@@ -603,7 +595,7 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
     };
     const renderUSLogisticsSettings = () => {
         const active = country === 'USD' && shippingMode === 3;
-        if (!active && !hasFieldError(usLogisticsKeys)) return null;
+        if (!active && !hasFieldError(US_LOGISTICS_KEYS)) return null;
         const live = active && [2, 3].includes(Number(data.usLocalDeliveryMode));
         const showHead = active || hasFieldError(['usHeadFreightFee', 'usHeadFreightRatePerKg', 'usHeadFreightConfigured']);
         const rawDate = String(data.usShippingDate ?? '');
@@ -678,88 +670,39 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
     </> : null;
 
     const renderTiktokSettings = () => <div className="p-3 space-y-2">
-        {!policyState.invalid && <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-muted-foreground">
-            <span>{isTiktok ? policyState.context.tiktokFeePolicy?.verifiedAt ? t.tiktok.compactAssumptions : t.tiktok.compactManualWarning : t.tiktok.compactLegacy}</span>
-            {!isTiktok && <Button variant="ghost" size="sm" type="button" onClick={() => onUpgrade?.(nodeId)} disabled={!onUpgrade}
-                className="font-bold text-primary disabled:opacity-40">{t.tiktok.upgrade}</Button>}
+        {!policyState.invalid && !isTiktok && <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-muted-foreground">
+            <span>{t.tiktok.compactLegacy}</span>
+            <Button variant="ghost" size="sm" type="button" onClick={() => onUpgrade?.(nodeId)} disabled={!onUpgrade}
+                className="font-bold text-primary disabled:opacity-40">{t.tiktok.upgrade}</Button>
         </div>}
         {isUpgradePreview && <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-warning">
             <span>{t.tiktok.compactUpgradePreview}</span>
             <Button variant="ghost" size="sm" type="button" className="font-bold underline" onClick={() => onCancelUpgrade?.(nodeId)}>{t.tiktok.cancelUpgrade}</Button>
         </div>}
         <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-            {renderInput('platformCommissionRate')}
+            {renderBaseInputs()}
             {(isTiktok || resolvedInputErrors.affiliateCommissionRate) && renderInput('affiliateCommissionRate')}
+            {config.fields.services.includes('warehouseOperationFee') && renderInput('warehouseOperationFee')}
+            {useTemplateShipping && config.fields.shipping.map(renderInput)}
         </div>
         {isTiktok && <p className="text-[10px] text-muted-foreground">{isUSCrossBorder ? t.tiktok.usCrossBorderCategoryHint : t.tiktok.compactCategoryHint}</p>}
-        <TiktokShippingControls compact data={data} strings={t} currency={country} useLocalCurrency={useLocalCurrency}
+        <TiktokShippingControls data={data} strings={t} currency={country} useLocalCurrency={useLocalCurrency}
             usSegmentedSupported={isTiktok}
             supported={shippingPreview.supported} quote={shippingPreview.quote} quoteError={shippingPreview.error}
             actualShippingFeeLocal={results && safeRate !== null ? (results.actualShippingFee ?? results.shippingFee) * safeRate : null}
             onUpdate={partial => onUpdate(nodeId, partial)} renderInput={renderInput} />
         <TiktokSettingsGroup title={t.tiktok.groupLogistics} summary={logisticsSummary}
-            hasError={hasFieldError([...logisticsKeys.filter(key => key !== 'manualShippingFee' || shippingMode !== 2), ...usLogisticsKeys])
+            hasError={hasFieldError([...logisticsInputs, 'shippingCalculationMode', ...US_LOGISTICS_KEYS])
                 || country === 'USD' && [3, 4].includes(shippingMode) && Boolean(shippingPreview.error)}>
             {resolvedInputErrors.shippingCalculationMode && <p role="alert" className="mb-2 text-xs text-danger">{resolvedInputErrors.shippingCalculationMode}</p>}
             {renderUSLogisticsSettings()}
             {renderUSDirectSettings()}
             <div className="grid grid-cols-2 gap-x-3 gap-y-2">{logisticsInputs.map(renderInput)}</div>
         </TiktokSettingsGroup>
-        <TiktokSettingsGroup title={t.tiktok.groupDiscounts}
-            summary={`${t.tiktok.summaryCoupon} ${moneySummary(data.platformCoupon)} · ${t.tiktok.summaryDamage} ${percentSummary(data.damageReturnRate)}`}
-            hasError={hasFieldError(discountKeys) || platformCouponRateInvalid}>
-            <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-                {renderInput('platformCoupon')}{renderPlatformCouponRateInput()}{renderInput('damageReturnRate')}
-            </div>
-        </TiktokSettingsGroup>
         <TiktokSettingsGroup title={t.tiktok.groupServices} summary={servicesSummary} hasError={hasFieldError(serviceKeys)}>
             <div className="space-y-3">
                 {renderTiktokPresetControls()}
                 <div className="grid grid-cols-2 gap-x-3 gap-y-2">{serviceInputs.map(renderInput)}</div>
-            </div>
-        </TiktokSettingsGroup>
-        <TiktokSettingsGroup title={t.tiktok.groupRules}
-            summary={isTiktok ? policyState.context.tiktokFeePolicy?.verifiedAt ? `${t.tiktok.compactAssumptions} · ${policyState.context.tiktokFeePolicy.verifiedAt}` : t.tiktok.compactManualWarning : t.tiktok.compactLegacy}
-            hasError={policyState.invalid}>
-            <div className="space-y-2 text-xs text-muted-foreground">
-                <p className="font-bold">{isUSCrossBorder ? t.tiktok.usCrossBorderAssumptions : country === 'USD' ? t.tiktok.usAssumptions : t.tiktok.assumptions}</p>
-                {policyState.invalid ? <p role="alert" className="text-danger">{t.errors.inputValidationFailed}</p> : !isTiktok ? <p>{t.tiktok.legacy}</p> : <>
-                    <p>{policyState.context.tiktokFeePolicy?.verifiedAt ? `${country === 'USD' ? t.tiktok.usSnapshot : t.tiktok.snapshot}${policyState.context.tiktokFeePolicy.verifiedAt}` : t.tiktok.manualWarning}</p>
-                    {isUpgradePreview && <p className="text-warning">{t.tiktok.upgradePreview}</p>}
-                    <p>{isUSCrossBorder ? t.tiktok.usCrossBorderCategoryHint : t.tiktok.categoryHint}</p><p>{t.tiktok.adjustmentHint}</p>
-                    {country === 'USD' ? <><p>{isUSCrossBorder ? t.tiktok.usCrossBorderFeeHint : t.tiktok.usHint}</p><p>{t.tiktok.usBases}</p><p>{t.tiktok.usLogistics}</p></> : <><p>{t.tiktok.bases}</p><p>{t.tiktok.logistics}</p></>}
-                    {isUSCrossBorder && <>
-                        <p>{t.tiktok.usCrossBorderTaxHint}</p><p>{t.tiktok.usCampaignHint}</p><p>{t.tiktok.usRefundFeeHint}</p>
-                        <div className="flex flex-wrap gap-2">
-                            <a href={TIKTOK_US_CROSS_BORDER_FEE_SOURCE} target="_blank" rel="noreferrer" className="underline text-primary">{t.tiktok.usCrossBorderFeeSource} · 2026-02-11</a>
-                            <a href={TIKTOK_US_CAMPAIGN_FEE_SOURCE} target="_blank" rel="noreferrer" className="underline text-primary">{t.tiktok.usCampaignFeeSource}</a>
-                            <a href={TIKTOK_US_STANDARD_CAMPAIGN_SOURCE} target="_blank" rel="noreferrer" className="underline text-primary">{t.tiktok.usStandardCampaignSource}</a>
-                        </div>
-                    </>}
-                    {country === 'MYR' && <p>{t.tiktok.bnplHint}</p>}
-                    <div className="flex flex-wrap gap-2">
-                        {(TIKTOK_PRESETS[currencyCode]?.sources ?? []).map(source => <a key={source.label} href={source.url} target="_blank" rel="noreferrer" className="underline text-primary">{source.label === 'bxp' ? t.tiktok.sourceBxp : t.tiktok[source.label]}</a>)}
-                        <a href={getTiktokAffiliateSource(country)} target="_blank" rel="noreferrer" className="underline text-primary">{t.tiktok.affiliate}</a>
-                    </div>
-                </>}
-                <p>{shippingMode === 4 && country === 'USD' ? t.tiktok.usDirectHint : shippingMode === 3 && country === 'USD' ? t.tiktok.usHeadFreightHint : shippingMode === 1 ? t.tiktok.automaticShippingHint : shippingMode === 2 ? t.tiktok.manualShippingHint : t.tiktok.templateShippingHint}</p>
-                {country === 'USD' && <>
-                    <p>{t.tiktok.usDirectConditions}</p>
-                    <a href={TIKTOK_US_DIRECT_SOURCE_URL} target="_blank" rel="noreferrer" className="text-primary underline">{t.tiktok.usDirectRateSource} · {TIKTOK_US_DIRECT_SOURCE_UPDATED_AT}</a>
-                    <p>{t.tiktok.usLocalShippingRules}</p><p>{t.tiktok.usShippingExtras}</p>
-                    <p>{t.tiktok.usSnapshot}{TIKTOK_US_SHIPPING_VERIFIED_AT}</p>
-                    <div className="flex flex-wrap gap-2">
-                        <a href={TIKTOK_US_SHIPPING_SOURCE_URL} target="_blank" rel="noreferrer" className="text-primary underline">TikTok Shipping · Standard Delivery</a>
-                        <a href={TIKTOK_US_LIVE_SOURCE_URL} target="_blank" rel="noreferrer" className="text-primary underline">{t.tiktok.usLocalRateSource}</a>
-                        <a href={TIKTOK_US_CBT_SOURCE_URL} target="_blank" rel="noreferrer" className="text-primary underline">Collection by TikTok</a>
-                        <a href={TIKTOK_US_PEAK_SOURCE_URL} target="_blank" rel="noreferrer" className="text-primary underline">{t.tiktok.usPeakSource}</a>
-                        <a href={TIKTOK_US_SHIPPING_CALCULATOR_URL} target="_blank" rel="noreferrer" className="text-primary underline">{t.tiktok.usShippingCalculator}</a>
-                    </div>
-                </>}
-                {getTiktokShippingRate(country) && <>
-                    <p>{t.tiktok.shippingRoute}</p>
-                    <a href={getTiktokShippingRate(country)!.sourceUrl} target="_blank" rel="noreferrer" className="inline-block text-primary underline">{t.tiktok.shippingRateSource} · {getTiktokShippingRate(country)!.sourceRevision}</a>
-                </>}
             </div>
         </TiktokSettingsGroup>
     </div>;
@@ -808,16 +751,8 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
             <div data-profit-section="controls" className="min-w-0">
                 {platform === 'tiktok' ? renderTiktokSettings() : <div className="p-3">
                     <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-                        {config.fields.base.includes('platformCommissionRate') && renderInput('platformCommissionRate')}
-                        {config.fields.base.includes('transactionFeeRate') && renderInput('transactionFeeRate')}
-                        {config.fields.base.includes('damageReturnRate') && renderInput('damageReturnRate')}
-                        {config.fields.base.includes('platformCoupon') && renderInput('platformCoupon')}
-                        {config.fields.base.includes('platformCouponRate') && renderPlatformCouponRateInput()}
-
-                        {useTemplateShipping && config.fields.shipping.includes('firstWeight') && renderInput('firstWeight')}
-                        {useTemplateShipping && config.fields.shipping.includes('baseShippingFee') && renderInput('baseShippingFee')}
-                        {useTemplateShipping && config.fields.shipping.includes('extraShippingFee') && renderInput('extraShippingFee')}
-                        {useTemplateShipping && config.fields.shipping.includes('crossBorderFee') && renderInput('crossBorderFee')}
+                        {renderBaseInputs()}
+                        {useTemplateShipping && config.fields.shipping.map(renderInput)}
 
                         {config.fields.services.includes('mdvServiceFeeRate') && !SERVICE_FEE_EXEMPT_CURRENCIES.includes(country as CurrencyCode) && renderInput('mdvServiceFeeRate')}
                         {config.fields.services.includes('fssServiceFeeRate') && !SERVICE_FEE_EXEMPT_CURRENCIES.includes(country as CurrencyCode) && renderInput('fssServiceFeeRate')}
