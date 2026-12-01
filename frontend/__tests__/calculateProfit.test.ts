@@ -522,6 +522,55 @@ describe('calculateProfit', () => {
         });
     });
 
+    describe('Shopee ad fee tax', () => {
+        it.each([
+            ['MYR', 8, 0.8, 10.8, 34.2],
+            ['PHP', 12, 1.2, 11.2, 33.8],
+        ] as const)('charges %s ad tax once without changing sales VAT', (currency, rate, tax, fee, netProfit) => {
+            const result = calculateProfit(defaultData, { ...defaultGlobal, vatRate: 5 },
+                { ...defaultSiteInputs, totalRevenue: 120, sellerCoupon: 20, adROI: 10 }, 1, currency, { platform: 'shopee' });
+
+            expect(result).toMatchObject({
+                adFeeBeforeTax: 10, adFeeTaxRate: rate, adFeeTax: tax, adFee: fee, platformFee: fee,
+                vat: 5, totalTax: 5, finalRevenueCNY: netProfit, finalRevenueLocal: netProfit,
+            });
+            expect(result.margin).toBeCloseTo(netProfit);
+            expect(result.roi).toBeCloseTo(netProfit * 2);
+        });
+
+        it('settles tax on the rounded local ad spend and converts the total at the original exchange rate', () => {
+            const result = calculateProfit(defaultData, defaultGlobal,
+                { ...defaultSiteInputs, totalRevenue: 12.57, adROI: 10 }, 8, 'PHP', { platform: 'shopee' });
+            expect(result.adFeeBeforeTax! * 8).toBeCloseTo(10.06);
+            expect(result.adFeeTax! * 8).toBeCloseTo(1.21);
+            expect(result.adFee * 8).toBeCloseTo(11.27);
+
+            const tiny = calculateProfit(defaultData, defaultGlobal,
+                { ...defaultSiteInputs, totalRevenue: 0.21, adROI: 2 }, 0.6, 'MYR', { platform: 'shopee' });
+            expect(tiny.adFeeBeforeTax! * 0.6).toBeCloseTo(0.06);
+            expect(tiny.adFeeTax).toBe(0);
+        });
+
+        it.each([
+            { adROI: 0 },
+            { sellerCoupon: 100, sellerCouponPlatformRatio: 75, adROI: 10 },
+        ])('keeps both spend and tax at zero when the taxable ad spend is zero (%j)', overrides => {
+            const result = calculateProfit(defaultData, defaultGlobal, { ...defaultSiteInputs, ...overrides },
+                1, 'MYR', { platform: 'shopee' });
+            expect(result).toMatchObject({ adFee: 0, adFeeBeforeTax: 0, adFeeTax: 0, adFeeTaxRate: 8 });
+        });
+
+        it.each([
+            ['shopee', 'SGD'], ['tiktok', 'MYR'], ['tiktok', 'PHP'],
+            ['lazada', 'MYR'], ['lazada', 'PHP'], ['other', 'MYR'], [undefined, 'PHP'],
+        ] as const)('keeps the original advertising charge for %s %s', (platform, currency) => {
+            const result = calculateProfit(defaultData, defaultGlobal, { ...defaultSiteInputs, adROI: 10 },
+                1, currency, { platform });
+            expect(result).toMatchObject({ adFee: 10, platformFee: 10, finalRevenueCNY: 40 });
+            expect(result).not.toHaveProperty('adFeeTax');
+        });
+    });
+
     describe('exchange rate', () => {
         it('should use rate 1 when rateToCNY is 0', () => {
             const result = calculateProfit(

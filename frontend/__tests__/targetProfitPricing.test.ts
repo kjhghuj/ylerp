@@ -23,7 +23,7 @@ describe('target profit pricing', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const actual = calculateProfit(args.node.data, args.globalInputs,
-      { ...args.siteInputs, totalRevenue: result.totalRevenue }, exchangeRate, currency);
+      { ...args.siteInputs, totalRevenue: result.totalRevenue }, exchangeRate, currency, { platform: args.node.platform });
     expect(actual).toEqual(result.profit);
     expect(actual.margin).toBeGreaterThanOrEqual(20);
     expect(actual.revenueAfterSellerCoupon).toBeGreaterThan(0);
@@ -31,6 +31,20 @@ describe('target profit pricing', () => {
     expect(result.evaluations).toBeLessThanOrEqual(256);
     expect(input.siteInputs.totalRevenue).toBe(0);
   });
+
+  it.each([['MYR', 0.65, 8], ['PHP', 8.1, 12]] as const)(
+    'accounts for Shopee advertising tax when solving a %s price', (currency, exchangeRate, rate) => {
+      const args = { ...input, currency, exchangeRate, node: { ...input.node, currency } };
+      const shopee = solveTargetProfitPrice(args);
+      const lazada = solveTargetProfitPrice({ ...args, node: { ...args.node, platform: 'lazada' } });
+      expect(shopee.ok && lazada.ok).toBe(true);
+      if (!shopee.ok || !lazada.ok) return;
+      expect(shopee.profit.adFeeTaxRate).toBe(rate);
+      expect(shopee.profit.adFeeTax).toBeGreaterThan(0);
+      expect(shopee.profit.margin).toBeGreaterThanOrEqual(20);
+      expect(shopee.totalRevenue).toBeGreaterThan(lazada.totalRevenue);
+    },
+  );
 
   it.each(['fixed', 'percent'] as const)('recalculates %s coupons and platform contribution per candidate', sellerCouponType => {
     const args = { ...input, siteInputs: { ...input.siteInputs, sellerCouponType, sellerCoupon: 20,

@@ -133,6 +133,23 @@ for (const width of [1920, 1440, 1366, 768, 390]) {
   }
 }
 
+test('@acceptance saved Shopee profit node shows advertising tax in both currencies', async ({ page }) => {
+  await installProfitNodes(page);
+  await page.goto('/');
+  await navigate(page, '利润计算');
+  await cardFor(page).getByRole('button', { name: openDetails, exact: true }).click();
+
+  const dialog = page.getByRole('dialog', { name: '利润明细', exact: true });
+  const fees = dialog.getByRole('region', { name: '平台费用' });
+  await expect(fees.getByText('广告费（含税）', { exact: true })).toBeVisible();
+  await expect(fees.getByText('税前广告费', { exact: true })).toBeVisible();
+  await expect(fees.getByText('广告费增值税（8%）', { exact: true })).toBeVisible();
+  const vatRow = fees.getByText('广告费增值税（8%）', { exact: true }).locator('..');
+  await expect(vatRow).toContainText('¥1.72');
+  await dialog.getByRole('button', { name: 'MYR', exact: true }).click();
+  await expect(vatRow).toContainText('1.12 MYR');
+});
+
 test('@acceptance @cross-browser profit stress values, save/delete and nested platform/reference selects', async ({ page }, testInfo) => {
   const state = await installProfitNodes(page, { stress: true });
   await page.goto('/');

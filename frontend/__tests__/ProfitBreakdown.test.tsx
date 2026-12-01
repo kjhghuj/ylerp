@@ -113,6 +113,29 @@ describe('ProfitBreakdown', () => {
   });
 
   it.each([
+    ['MYR', 8, 4, 54, '8.00', '108.00'],
+    ['PHP', 12, 6, 56, '12.00', '112.00'],
+  ] as const)('shows the %s tax breakdown in both currencies', (currency, rate, tax, fee, localTax, localFee) => {
+    renderBreakdown({ currency, result: {
+      ...result, adFee: fee, adFeeBeforeTax: 50, adFeeTax: tax, adFeeTaxRate: rate,
+    } });
+    fireEvent.click(screen.getByRole('button', { name: '查看完整利润明细' }));
+    const fees = within(screen.getByRole('region', { name: '平台费用' }));
+    const total = fees.getByText('广告费（含税）').parentElement;
+    const beforeTax = fees.getByText('税前广告费').parentElement;
+    const vat = fees.getByText(`广告费增值税（${rate}%）`).parentElement;
+
+    expect(total).toHaveTextContent(`-¥${fee}.00`);
+    expect(beforeTax).toHaveTextContent('¥50.00');
+    expect(vat).toHaveTextContent(`¥${tax}.00`);
+
+    fireEvent.click(screen.getByRole('button', { name: currency }));
+    expect(total).toHaveTextContent(`-≈ ${localFee} ${currency}`);
+    expect(beforeTax).toHaveTextContent(`≈ 100.00 ${currency}`);
+    expect(vat).toHaveTextContent(`≈ ${localTax} ${currency}`);
+  });
+
+  it.each([
     ['Enter', '{Enter}'],
     ['Space', ' '],
   ])('opens the detail drawer with the %s key', async (_name, key) => {

@@ -43,6 +43,7 @@ import { DEFAULT_NODE_DATA, type SiteLevelInputs, SERVICE_FEE_EXEMPT_CURRENCIES,
 // --- Service fee caps (CNY) — Shopee platform policy ---
 const MDV_SERVICE_FEE_CAP_CNY = 25;
 const OTHER_SERVICE_FEE_CAP_CNY = 12.5;
+const SHOPEE_AD_FEE_TAX_RATES: Partial<Record<CurrencyCode, number>> = { MYR: 8, PHP: 12 };
 
 // Extra weight billed per 10g increments
 const EXTRA_WEIGHT_UNIT_G = 10;
@@ -84,6 +85,9 @@ export interface ProfitResult {
     platformFee: number;
     totalTax: number;
     adFee: number;
+    adFeeBeforeTax?: number;
+    adFeeTax?: number;
+    adFeeTaxRate?: number;
     damage: number;
     finalRevenueCNY: number;
     finalRevenueLocal: number;
@@ -268,7 +272,11 @@ export const calculateProfit = (
     if (isTiktok) shippingFee = settleCNY(actualShippingFee - buyerShippingFee - shippingSubsidy);
 
     const adChargeableRevenue = Math.max(0, roundCNY(totalRevenue - grossSellerCoupon));
-    const adFee = adROI > 0 ? settleCNY(adChargeableRevenue / adROI) : 0;
+    const adFeeTaxRate = context.platform === 'shopee' ? SHOPEE_AD_FEE_TAX_RATES[currency] : undefined;
+    const adFeeBeforeTaxLocal = adROI > 0 ? roundLocal((adChargeableRevenue / adROI) * safeRate) : 0;
+    const adFeeBeforeTax = adROI > 0 ? adFeeBeforeTaxLocal / safeRate : 0;
+    const adFeeTaxLocal = adFeeTaxRate === undefined ? 0 : roundLocal(adFeeBeforeTaxLocal * adFeeTaxRate / 100);
+    const adFee = adFeeTaxLocal === 0 ? adFeeBeforeTax : localToCNY(adFeeBeforeTaxLocal + adFeeTaxLocal);
     const damage = settleCNY(totalRevenue * (safeData.damageReturnRate / 100));
     const platformFeeSum = commission + transactionFee + serviceFee + affiliateCommission + adFee + warehouseOperationFeeCNY + damage;
     const platformFee = isTiktok ? platformFeeSum : roundCNY(platformFeeSum);
@@ -291,6 +299,7 @@ export const calculateProfit = (
         purchaseCost,
         totalRevenue,
         commission, transactionFee, serviceFee, shippingFee, platformFee, totalTax, adFee, damage,
+        ...(adFeeTaxRate !== undefined ? { adFeeBeforeTax, adFeeTax: adFeeTaxLocal / safeRate, adFeeTaxRate } : {}),
         finalRevenueLocal, finalRevenueCNY,
         roi: purchaseCost > 0 ? (finalRevenueCNY / purchaseCost) * 100 : 0,
         margin: revenueAfterSellerCoupon > 0 ? (finalRevenueCNY / revenueAfterSellerCoupon) * 100 : 0,

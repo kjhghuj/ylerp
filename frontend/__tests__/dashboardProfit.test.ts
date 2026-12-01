@@ -92,6 +92,21 @@ const graphRecord = (metricKey?: 'netProfitCNY'): PrimaryProfitTemplateRecord =>
 });
 
 describe('primary-template dashboard profit aggregation', () => {
+  it.each([['MY', 'MYR', 39.2], ['PH', 'PHP', 38.8]] as const)(
+    'includes ad tax when recalculating a saved Shopee %s template', (site, currency, netProfit) => {
+      const record = standardRecord(site, 100, 50);
+      record.country = currency;
+      record.product = { ...record.product, country: site, sites: [site], siteData: {
+        [site]: { totalRevenue: 100, adROI: 10 },
+      } };
+      const result = aggregatePrimaryProfitTemplates([record], { [currency]: 2 });
+      expect(result.excluded).toEqual([]);
+      expect(result.totalNetProfitCNY).toBe(netProfit);
+      expect(result.totalPostCouponRevenueCNY).toBe(100);
+      expect(result.marginPercent).toBeCloseTo(netProfit);
+    },
+  );
+
   it('weights net profit by total post-coupon revenue instead of averaging percentages', () => {
     const result = aggregatePrimaryProfitTemplates([
       standardRecord('small', 100, 50),
