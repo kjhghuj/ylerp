@@ -95,7 +95,7 @@ const MainContent: React.FC = () => {
       />
 
       <main className="h-full overflow-hidden flex flex-col w-full pt-14">
-        <div ref={contentRef} className={`flex-1 min-h-0 overflow-auto ${currentView === 'profit' ? 'profit-scroll-surface p-3 lg:p-4' : 'p-4 lg:p-6'}`}>
+        <div ref={contentRef} className={`flex-1 min-h-0 overflow-auto ${currentView === 'profit' ? 'profit-scroll-surface p-2.5 lg:px-4' : 'p-4 lg:p-6'}`}>
           <div className="h-full">
             <Suspense
               fallback={

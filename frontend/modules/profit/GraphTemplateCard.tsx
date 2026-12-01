@@ -20,6 +20,7 @@ interface GraphTemplateCardProps {
     onValidationChange: (id: string, state: GraphNodeRuntimeValidationState) => void;
     onDelete: (id: string) => void;
     errorLabels: NodeGraphEvaluationErrorLabels;
+    renderTemplateActions?: (canSave: boolean) => React.ReactNode;
 }
 
 export interface GraphNodeRuntimeValidationState {
@@ -61,6 +62,7 @@ export const GraphTemplateCard: React.FC<GraphTemplateCardProps> = ({
     onValidationChange,
     onDelete,
     errorLabels,
+    renderTemplateActions,
 }) => {
     const template = node.graphTemplateSnapshot;
     const storedInputValues = node.graphInputValues;
@@ -132,7 +134,7 @@ export const GraphTemplateCard: React.FC<GraphTemplateCardProps> = ({
     };
 
     return (
-        <div className="min-w-0 w-full border-2 border-success/20 rounded-xl bg-card shadow-sm flex flex-col overflow-hidden">
+        <div data-profit-node={node.id} className="profit-node-card min-w-0 w-full border-2 border-success/20 rounded-xl bg-card shadow-sm flex flex-col overflow-hidden">
             <div className="bg-success-subtle/70 px-4 py-3 flex items-center justify-between border-b border-success/20">
                 <div>
                     <div className="flex items-center gap-2">
@@ -156,8 +158,8 @@ export const GraphTemplateCard: React.FC<GraphTemplateCardProps> = ({
                 </Button>
             </div>
 
-            <div className="p-4 space-y-3">
-                <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2 p-2.5">
+                <div className="profit-node-fields">
                     {inputs.map(input => (
                         <label key={input.id} className="block">
                             <span className="block text-xs font-bold text-muted-foreground mb-0.5 truncate">{input.name}</span>
@@ -195,6 +197,7 @@ export const GraphTemplateCard: React.FC<GraphTemplateCardProps> = ({
                     )}
                 </div>
             </div>
+            {renderTemplateActions?.(result.ok)}
         </div>
     );
 };

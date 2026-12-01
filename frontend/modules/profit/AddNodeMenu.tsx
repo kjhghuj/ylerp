@@ -31,7 +31,7 @@ export const AddNodeMenu: React.FC<AddNodeMenuProps> = ({ showAddMenu, setShowAd
     const siteTemplates = allTemplates.filter(tpl => matchesActiveSite(tpl.country, siteCountry));
     return <Popover open={showAddMenu} onOpenChange={setShowAddMenu}>
         <PopoverTrigger asChild><Button variant="outline" size="sm"><Plus size={14} />{t.matrix.addNode}</Button></PopoverTrigger>
-        <PopoverContent align="end" className="w-80 max-w-[calc(100vw-2rem)] space-y-3">
+        <PopoverContent align="end" className="profit-scroll-surface w-80 max-w-[calc(100vw-2rem)] space-y-3">
             <h4 className="text-xs font-semibold text-muted-foreground">{t.matrix.useTemplate}</h4>
             {graphTemplates.length > 0 && <div className="max-h-40 space-y-1 overflow-y-auto">
                 {graphTemplates.map(tpl => <Button key={tpl.id} variant="ghost" onClick={() => onAddFromGraphTemplate?.(tpl)} className="h-auto w-full justify-start px-2 py-2 text-left">

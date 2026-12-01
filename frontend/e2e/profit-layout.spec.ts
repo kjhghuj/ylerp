@@ -1,7 +1,8 @@
 import type { Locator, Page } from '@playwright/test';
-import { test, expect, navigate } from './fixtures';
+import { test, expect, installFixtures, navigate } from './fixtures';
 import { installProfitNodes, standardNodes } from './profit-node-fixtures';
 import { zh } from '../locales/zh';
+import { DEFAULT_SITE_INPUTS } from '../modules/profit/types';
 
 const openDetails = '查看完整利润明细';
 const cardFor = (page: Page, id = 'layout-shopee-1') => page.locator(`[data-profit-node="${id}"]`);
@@ -150,6 +151,122 @@ test('@acceptance saved Shopee profit node shows advertising tax in both currenc
   await expect(vatRow).toContainText('1.12 MYR');
 });
 
+test('@acceptance Philippine Shopee coupon survives blurring the CNY amount and switching currencies', async ({ page }) => {
+  await installFixtures(page);
+  const node = standardNodes()[0];
+  await page.addInitScript(({ node, siteInputs }) => {
+    localStorage.setItem('yl-profit-site-country', 'PHP');
+    localStorage.setItem('yl-profit-nodes', JSON.stringify({
+      PHP: [{ ...node, currency: 'PHP', data: { ...node.data, platformCoupon: 1 } }],
+    }));
+    localStorage.setItem('yl-profit-site-inputs', JSON.stringify({ PHP: { ...siteInputs, totalRevenue: 100 } }));
+  }, { node, siteInputs: DEFAULT_SITE_INPUTS });
+  await page.goto('/');
+  await navigate(page, '利润计算');
+
+  const card = cardFor(page);
+  const coupon = card.locator('input[name="platformCoupon"]');
+  await expect(coupon).toHaveValue('0.12');
+  await coupon.click();
+  await page.getByRole('button', { name: '切换本土货币计算' }).click();
+  await expect(coupon).toHaveValue('1.00');
+
+  await card.getByRole('button', { name: openDetails, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '利润明细', exact: true });
+  const couponRow = dialog.getByText('平台券（仅抵税基）', { exact: true }).locator('..');
+  await expect(couponRow).toContainText('1.00 PHP');
+});
+
+test('@acceptance fits three-column Shopee nodes on a 1366 by 768 screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await installProfitNodes(page);
+  await page.goto('/');
+  await navigate(page, '利润计算');
+  const cards = page.locator('[data-profit-node]');
+  await expect(cards).toHaveCount(3);
+  const layout = await cards.evaluateAll(nodes => nodes.map(node => {
+    const { width, top, bottom } = node.getBoundingClientRect();
+    return { width, top, bottom };
+  }));
+  for (const card of layout) {
+    expect(card.width).toBeGreaterThanOrEqual(340);
+    expect(card.width).toBeLessThan(400);
+    expect(card.top).toBe(layout[0].top);
+    expect(card.bottom).toBeLessThanOrEqual(768);
+  }
+  const fieldWidths = await cards.first().locator('.profit-node-fields').evaluate(element =>
+    getComputedStyle(element).gridTemplateColumns.split(' '));
+  expect(fieldWidths).toHaveLength(3);
+  await expect(page.locator('.profit-scroll-surface')).toHaveJSProperty('scrollTop', 0);
+  const overflow = await page.locator('.profit-scroll-surface').evaluate(element => ({
+    horizontal: element.scrollWidth - element.clientWidth,
+    vertical: element.scrollHeight - element.clientHeight,
+  }));
+  expect(overflow).toEqual({ horizontal: 0, vertical: 0 });
+});
+
+test('@acceptance scrolls excess nodes horizontally inside the node area', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await installProfitNodes(page);
+  await page.goto('/');
+  await navigate(page, '利润计算');
+
+  const nodeArea = page.getByRole('region', { name: '计算节点', exact: true });
+  const cards = nodeArea.locator('[data-profit-node]');
+  await expect(cards).toHaveCount(3);
+  const positions = await cards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
+  expect(new Set(positions).size).toBe(1);
+  const lastDetails = cards.last().getByRole('button', { name: openDetails, exact: true });
+  await expect(lastDetails).not.toBeInViewport({ ratio: 0.95 });
+
+  const scrollLeft = () => nodeArea.evaluate(element => element.scrollLeft);
+  await nodeArea.hover({ position: { x: 50, y: 100 } });
+  await page.mouse.wheel(800, 0);
+  await expect.poll(scrollLeft).toBeGreaterThan(0);
+  await expect(lastDetails).toBeInViewport({ ratio: 0.95 });
+  const rightmostPosition = await scrollLeft();
+  await nodeArea.press('ArrowLeft');
+  await expect.poll(scrollLeft).toBeLessThan(rightmostPosition);
+  expect(await page.locator('main .profit-scroll-surface').evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+});
+
+test('@acceptance shows both template actions and updates an existing template without making a copy', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = await installProfitNodes(page);
+  let updateBody: Record<string, unknown> | undefined;
+  await page.route('**/api/templates/fixture-template-1', async route => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    updateBody = route.request().postDataJSON();
+    return route.fulfill({ json: { ...state.templateWrites[0], ...updateBody, id: 'fixture-template-1' } });
+  });
+  await page.goto('/');
+  await navigate(page, '利润计算');
+  const card = cardFor(page);
+  const name = '移动端费率模板';
+  const update = card.getByRole('button', { name: '更新保存', exact: true });
+  await expect(update).toBeVisible();
+  await expect(update).toBeDisabled();
+  const save = card.getByRole('button', { name: '保存', exact: true });
+  expect((await update.boundingBox())?.y).toBe((await save.boundingBox())?.y);
+  await card.getByPlaceholder('存为新模板名', { exact: true }).fill(name);
+  await save.click();
+  await expect(update).toHaveAccessibleDescription(`更新模板：${name}`);
+  const commission = card.locator('input[name="platformCommissionRate"]');
+  await commission.fill('-1');
+  await expect(update).toBeDisabled();
+  await expect(update).toBeVisible();
+  await commission.fill('7.25');
+  await update.click();
+  await expect.poll(() => updateBody).toMatchObject({ data: { platformCommissionRate: 7.25 } });
+  await expect(update).toBeEnabled();
+  expect(state.templateWrites).toHaveLength(1);
+
+  await page.getByRole('button', { name: '添加计算节点', exact: true }).click();
+  await page.getByRole('button', { name: new RegExp(name) }).click();
+  const reopened = page.locator('[data-profit-node]').filter({ has: page.getByText(name, { exact: true }) });
+  await expect(reopened.locator('input[name="platformCommissionRate"]')).toHaveValue('7.25');
+});
+
 test('@acceptance @cross-browser profit stress values, save/delete and nested platform/reference selects', async ({ page }, testInfo) => {
   const state = await installProfitNodes(page, { stress: true });
   await page.goto('/');
@@ -222,7 +339,8 @@ for (const dark of [false, true]) {
       await basis.tap();
       await expectMenuFits(page);
       await expectLongReferenceVisible(page);
-      await page.screenshot({ path: testInfo.outputPath('coarse-long-reference-menu.png'), fullPage: true });
+      await page.screenshot({ path: testInfo.outputPath('coarse-long-reference-menu.png') });
+      await expect(page.getByRole('listbox')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.locator('[role="listbox"]')).toHaveCount(0);
       await expect(basis).toBeFocused();
@@ -347,7 +465,7 @@ test('@acceptance TikTok reopens a saved template with the same fees and result'
   await page.getByRole('button', { name: '添加计算节点', exact: true }).click();
   await page.getByRole('button', { name: new RegExp(name) }).click();
 
-  const reopened = page.locator('[data-profit-node]').filter({ hasText: name });
+  const reopened = page.locator('[data-profit-node]').filter({ has: page.getByText(name, { exact: true }) });
   await expect(reopened.locator('input[name="platformCommissionRate"]')).toHaveValue('8.50');
   await expect(reopened.getByRole('button', { name: openDetails, exact: true })).toHaveText(expectedProfit, { useInnerText: true });
   await reopened.getByRole('button', { name: tiktok.groupServices, exact: true }).click();

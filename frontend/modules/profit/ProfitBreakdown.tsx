@@ -310,7 +310,7 @@ export const ProfitBreakdown: React.FC<ProfitBreakdownProps> = ({
     : null;
 
   const drawer = drawerOpen && typeof document !== 'undefined'
-    ? <Sheet open onOpenChange={open => { if (!open) closeDrawer(); }}><SheetContent ref={dialogRef} aria-modal="true" aria-labelledby={dialogTitleId} showCloseButton={false} overlayClassName="z-[130]" onOpenAutoFocus={event => { event.preventDefault(); closeButtonRef.current?.focus(); }} onCloseAutoFocus={event => { event.preventDefault(); triggerRef.current?.focus(); }} className="profit-dialog top-auto z-[130] flex h-auto max-h-[90dvh] w-full flex-col gap-0 overflow-hidden rounded-t-xl bg-card p-0 text-card-foreground sm:top-0 sm:h-full sm:max-h-none sm:max-w-[480px] sm:rounded-none">
+    ? <Sheet open onOpenChange={open => { if (!open) closeDrawer(); }}><SheetContent ref={dialogRef} aria-modal="true" aria-labelledby={dialogTitleId} showCloseButton={false} overlayClassName="z-[130]" onOpenAutoFocus={event => { event.preventDefault(); closeButtonRef.current?.focus(); }} onCloseAutoFocus={event => { event.preventDefault(); triggerRef.current?.focus(); }} className="profit-dialog top-auto z-[130] flex h-auto max-h-[90dvh] w-full flex-col gap-0 overflow-hidden rounded-t-xl bg-card p-0 text-card-foreground sm:top-0 sm:h-full sm:max-h-none sm:max-w-[760px] sm:rounded-none">
           <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4 dark:border-slate-700">
             <div className="min-w-0">
               <SheetTitle id={dialogTitleId} className="text-base font-black text-foreground dark:text-white">
@@ -367,7 +367,7 @@ export const ProfitBreakdown: React.FC<ProfitBreakdownProps> = ({
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-            <div className="space-y-5">
+            <div className="grid items-start gap-3 sm:grid-cols-2">
               {groups.map(group => (
                 <section key={group.id} aria-labelledby={`${dialogTitleId}-${group.id}`}>
                   <h3 id={`${dialogTitleId}-${group.id}`} className="mb-2 text-xs font-black uppercase tracking-wider text-muted-foreground">
@@ -379,7 +379,7 @@ export const ProfitBreakdown: React.FC<ProfitBreakdownProps> = ({
                       .map((row, index, visibleRows) => (
                         <div
                           key={row.id}
-                          className={`flex items-center justify-between gap-4 px-3 py-2.5 text-sm ${index < visibleRows.length - 1 ? 'border-b border-border dark:border-slate-800' : ''}`}
+                          className={`flex items-center justify-between gap-3 px-3 py-1.5 text-sm ${index < visibleRows.length - 1 ? 'border-b border-border dark:border-slate-800' : ''}`}
                         >
                           <span className={`${row.nested ? 'pl-3 text-xs' : ''} text-muted-foreground dark:text-muted-foreground`}>
                             {row.label}
@@ -432,20 +432,22 @@ export const ProfitBreakdown: React.FC<ProfitBreakdownProps> = ({
         onFocus={() => setTooltipOpen(true)}
         onBlur={() => setTooltipOpen(false)}
         onClick={openDrawer}
-        className="flex h-auto min-w-0 w-full cursor-pointer flex-col items-center gap-0 whitespace-normal border-b border-border/50 p-4 text-center focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500"
+        className="profit-node-metrics flex h-auto min-w-0 w-full cursor-pointer flex-col items-center gap-2 whitespace-normal px-3 py-2 text-center focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500 lg:py-1"
       >
-        <span className="mb-1 border-b border-dashed border-slate-300 pb-0.5 text-[10px] font-bold tracking-wider text-muted-foreground">
-          {t.matrix.netProfitCNY}
-        </span>
-        <span className={`max-w-full break-all text-3xl font-black tabular-nums leading-tight tracking-tight sm:text-4xl ${result.finalRevenueCNY > 0 ? 'text-success' : 'text-danger'}`}>
-          <span className="text-xl text-muted-foreground">¥</span>{result.finalRevenueCNY.toFixed(2)}
-        </span>
-        {canUseLocal && (
-          <span className={`mt-0.5 max-w-full break-all text-sm font-bold tabular-nums ${result.finalRevenueLocal > 0 ? 'text-success' : 'text-danger'}`}>
-            ≈ {formatCurrencyAmount(result.finalRevenueLocal, currency)} {currency}
+        <span className="min-w-0">
+          <span className="block text-[10px] font-bold tracking-wider text-muted-foreground">
+            {t.matrix.netProfitCNY}
           </span>
-        )}
-        <span className="mt-2 flex max-w-full flex-wrap justify-center gap-2">
+          <span className={`max-w-full break-all text-2xl font-black tabular-nums leading-tight tracking-tight ${result.finalRevenueCNY > 0 ? 'text-success' : 'text-danger'}`}>
+            <span className="text-base text-muted-foreground">¥</span>{result.finalRevenueCNY.toFixed(2)}
+          </span>
+          {canUseLocal && (
+            <span className={`ml-1.5 max-w-full break-all text-xs font-bold tabular-nums ${result.finalRevenueLocal > 0 ? 'text-success' : 'text-danger'}`}>
+              ≈ {formatCurrencyAmount(result.finalRevenueLocal, currency)} {currency}
+            </span>
+          )}
+        </span>
+        <span className="profit-node-badges flex min-w-0 max-w-full flex-wrap justify-center gap-1.5 break-all">
           <span className="rounded bg-accent px-2 py-0.5 text-xs font-bold text-primary">{t.matrix.margin}: {result.margin.toFixed(1)}%</span>
           <span className="rounded bg-purple-50 px-2 py-0.5 text-xs font-bold text-purple-700 dark:bg-purple-950/50 dark:text-purple-300">{t.matrix.roi}: {result.roi.toFixed(0)}%</span>
         </span>

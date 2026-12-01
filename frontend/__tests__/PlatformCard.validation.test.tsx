@@ -138,6 +138,60 @@ describe('PlatformCard strict preview', () => {
     expect(document.querySelector('input[name="platformCouponRate"]')).toHaveValue('10.00');
   });
 
+  it('does not overwrite a Philippine platform coupon when leaving the CNY amount without editing', () => {
+    const onUpdate = vi.fn();
+    const { rerender } = render(<PlatformCard {...defaultProps} country="PHP" rateToCNY={8.05}
+      data={{ ...DEFAULT_NODE_DATA, platformCoupon: 1 }} onUpdate={onUpdate} />);
+    const amount = document.querySelector('input[name="platformCoupon"]')!;
+    expect(amount).toHaveValue('0.12');
+    fireEvent.focus(amount);
+    fireEvent.blur(amount);
+    expect(onUpdate).not.toHaveBeenCalled();
+
+    rerender(<PlatformCard {...defaultProps} country="PHP" rateToCNY={8.05} useLocalCurrency
+      data={{ ...DEFAULT_NODE_DATA, platformCoupon: 1 }} onUpdate={onUpdate} />);
+    expect(document.querySelector('input[name="platformCoupon"]')).toHaveValue('1.00');
+  });
+
+  it('uses the settled coupon for display in both currencies', () => {
+    const data = { ...DEFAULT_NODE_DATA, platformCoupon: 1.245 };
+    const { rerender } = render(<PlatformCard {...defaultProps} data={data} />);
+    expect(document.querySelector('input[name="platformCoupon"]')).toHaveValue('0.63');
+    rerender(<PlatformCard {...defaultProps} data={data} useLocalCurrency />);
+    expect(document.querySelector('input[name="platformCoupon"]')).toHaveValue('1.25');
+  });
+
+  it('stores an edited local coupon as a number before leaving the field', () => {
+    const onUpdate = vi.fn();
+    render(<PlatformCard {...defaultProps} useLocalCurrency onUpdate={onUpdate} />);
+    const amount = document.querySelector('input[name="platformCoupon"]')!;
+    fireEvent.change(amount, { target: { value: '1.245' } });
+    expect(onUpdate).toHaveBeenLastCalledWith('node-1', { platformCoupon: 1.245 });
+    fireEvent.blur(amount);
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('refreshes the platform coupon amount after editing its percentage, local=%s', (useLocalCurrency) => {
+    const Card = () => {
+      const [data, setData] = React.useState({ ...DEFAULT_NODE_DATA });
+      return <PlatformCard {...defaultProps} data={data} useLocalCurrency={useLocalCurrency}
+        onUpdate={(_id, patch) => setData(previous => ({ ...previous, ...patch }))} />;
+    };
+    render(<Card />);
+    const amount = document.querySelector('input[name="platformCoupon"]')!;
+    fireEvent.change(amount, { target: { value: '5' } });
+    fireEvent.change(document.querySelector('input[name="platformCouponRate"]')!, { target: { value: '25' } });
+    expect(amount).toHaveValue(useLocalCurrency ? '50.00' : '25.00');
+  });
+
+  it('blocks a CNY coupon edit while the exchange rate is unavailable but permits the local amount', () => {
+    const props = { ...defaultProps, rateToCNY: 0 };
+    const { rerender } = render(<PlatformCard {...props} />);
+    expect(document.querySelector('input[name="platformCoupon"]')).toBeDisabled();
+    rerender(<PlatformCard {...props} useLocalCurrency />);
+    expect(document.querySelector('input[name="platformCoupon"]')).toBeEnabled();
+  });
+
   it('shows local-currency money inputs with exactly two decimals while idle', () => {
     render(<PlatformCard
       {...defaultProps}
@@ -176,6 +230,7 @@ describe('PlatformCard strict preview', () => {
 
     expect(rateInput).toHaveValue('101');
     expect(rateInput).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByRole('button', { name: '查看完整利润明细' })).not.toBeInTheDocument();
     expect(onInputValidationChange).toHaveBeenLastCalledWith(
       'node-1',
       expect.objectContaining({ field: 'platformCouponRate', code: 'max', max: 100 }),
@@ -192,6 +247,19 @@ describe('PlatformCard strict preview', () => {
     expect(document.querySelector('input[name="platformCouponRate"]')).toBeDisabled();
     expect(profitMocks.calculateProfit).not.toHaveBeenCalled();
     expect(screen.getByText(zh.profit.errors.inputValidationFailed)).toBeInTheDocument();
+  });
+
+  it.each([false, true])('explains the coupon budget error for both amount and percentage, local=%s', (useLocalCurrency) => {
+    render(<PlatformCard
+      {...defaultProps}
+      useLocalCurrency={useLocalCurrency}
+      data={{ ...DEFAULT_NODE_DATA, platformCoupon: 181 }}
+      siteInputs={{ ...DEFAULT_SITE_INPUTS, totalRevenue: 100, sellerCoupon: 10 }}
+    />);
+
+    const message = '平台优惠券与卖家优惠券的合计不能超过商品售价';
+    expect(document.querySelector('input[name="platformCoupon"]')).toHaveAccessibleDescription(message);
+    expect(document.querySelector('input[name="platformCouponRate"]')).toHaveAccessibleDescription(message);
   });
 
   it('rejects negative standard fees before calculation', () => {

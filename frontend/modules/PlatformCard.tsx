@@ -24,7 +24,7 @@ import {
     derivePlatformCouponAmountLocal,
     derivePlatformCouponRate,
 } from './profit/platformCoupon';
-import { formatCurrencyAmount } from './profit/currencyRounding';
+import { formatCurrencyAmount, roundCurrencyAmount } from './profit/currencyRounding';
 import { ProfitBreakdown } from './profit/ProfitBreakdown';
 import { getProfitCalculationContext } from './profit/tiktokFeePolicy';
 import { TiktokShippingControls, type ShippingQuotePreview } from './profit/TiktokShippingControls';
@@ -32,6 +32,7 @@ import { getTiktokShippingRate, quoteTiktokCrossBorderShipping } from './profit/
 import { quoteTiktokUSShipping, TiktokUSShippingError } from './profit/tiktokUSShipping';
 import { quoteTiktokUSDirectShipping } from './profit/tiktokUSDirectShipping';
 import { TiktokSettingsGroup } from './profit/TiktokSettingsGroup';
+import { ProfitNodeTemplateActions, type NodeTemplateUpdateAction } from './profit/ProfitNodeTemplateActions';
 
 type ProfitStrings = typeof translations['zh']['profit'];
 const US_LOGISTICS_KEYS = ['usHeadFreightFee', 'usHeadFreightRatePerKg', 'usHeadFreightConfigured', 'usLocalDeliveryMode', 'usPackageLengthCm', 'usPackageWidthCm', 'usPackageHeightCm', 'usDestinationRegion', 'usShippingDate', 'usDirectCargoType', 'usDirectExtraFee'];
@@ -72,7 +73,9 @@ interface PlatformCardProps {
     strings: ProfitStrings;
     onUpdate: (id: string, partialData: Partial<NodeData>) => void;
     onDelete: (id: string) => void;
-    onSaveTemplate: (id: string, templateName: string) => void;
+    onSaveTemplate: (id: string, templateName: string) => Promise<boolean> | void;
+    updateTemplate?: NodeTemplateUpdateAction;
+    isSavingTemplate?: boolean;
     onInputValidationChange?: (id: string, error: ProfitInputError | null) => void;
     useLocalCurrency?: boolean;
     inputErrors?: Record<string, string>;
@@ -84,7 +87,7 @@ interface PlatformCardProps {
 
 export const PlatformCard: React.FC<PlatformCardProps> = ({
     nodeId, platform, country, nodeName, data, globalInputs, siteInputs, rateToCNY, strings, onUpdate, onDelete, onSaveTemplate, onInputValidationChange, useLocalCurrency = false, inputErrors = {}, isPricingBasis = false,
-    templateData, isUpgradePreview = false, onUpgrade, onCancelUpgrade,
+    templateData, isUpgradePreview = false, onUpgrade, onCancelUpgrade, updateTemplate, isSavingTemplate,
 }) => {
     const t = strings;
     const config = PLATFORMS[platform] || PLATFORMS.other;
@@ -98,7 +101,6 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
     const isUSCrossBorder = isTiktok && country === 'USD' && policyState.context.tiktokFeePolicy?.presetProfile === 'us-cross-border';
     const useTemplateShipping = platform !== 'tiktok' || Number(data.shippingCalculationMode ?? 0) === 0;
 
-    const [templateName, setTemplateName] = useState('');
     const [editingCNY, setEditingCNY] = useState<Record<string, string>>({});
     const [editingLocal, setEditingLocal] = useState<Record<string, string>>({});
     const [editingPlatformCouponRate, setEditingPlatformCouponRate] = useState<string | null>(null);
@@ -236,7 +238,9 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
         switch (error.code) {
             case 'required': return t.errors.inputRequired;
             case 'min': return t.errors.inputMin.replace('{min}', String(error.min));
-            case 'max': return t.errors.inputMax.replace('{max}', String(error.max));
+            case 'max': return error.field === 'platformCoupon'
+                ? t.errors.platformCouponBudget
+                : t.errors.inputMax.replace('{max}', String(error.max));
             case 'invalid_enum': return t.errors.inputEnum;
             default: return t.errors.inputFinite;
         }
@@ -275,8 +279,6 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
         onUpdate(nodeId, { [e.target.name]: e.target.value });
     };
 
-    const results = preview.result;
-
     const isMoneyField = (key: string) => [
         'platformCoupon', 'baseShippingFee',
         'extraShippingFee', 'crossBorderFee', 'warehouseOperationFee', 'lastMileFee',
@@ -286,24 +288,34 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
         'usHeadFreightFee', 'usHeadFreightRatePerKg', 'usDirectExtraFee',
     ].includes(key);
     const confirmedHeadFreight = (key: string): Partial<NodeData> => ['usHeadFreightFee', 'usHeadFreightRatePerKg'].includes(key) ? { usHeadFreightConfigured: 1 } : {};
+    const clearMoneyDraft = (drafts: Record<string, string>, key: string) => {
+        if (drafts[key] === undefined) return drafts;
+        const next = { ...drafts };
+        delete next[key];
+        return next;
+    };
 
     const renderInput = (key: string) => {
         const isMoney = isMoneyField(key);
+        const isPlatformCoupon = key === 'platformCoupon';
         const inputLabel = country === 'USD' && Number(data.shippingCalculationMode) === 3 && key === 'lastMileFee'
             ? t.inputs.usLocalDeliveryFee : t.inputs[key] || key;
+        const parsedValue = isMoney ? parseCanonicalProfitNumber(data[key], { field: key }) : null;
+        const localValue = parsedValue?.ok
+            ? isPlatformCoupon ? roundCurrencyAmount(parsedValue.value, currencyCode) : parsedValue.value
+            : null;
+        const convertedValue = localValue !== null && safeRate !== null ? localValue / safeRate : null;
+        const cnyValue = convertedValue !== null && Number.isFinite(convertedValue) ? convertedValue : null;
+        const formattedCNY = cnyValue === null
+            ? null
+            : isPlatformCoupon ? formatCurrencyAmount(cnyValue, 'CNY') : cnyValue.toFixed(2);
         if (isMoney && useLocalCurrency) {
-            const parsedValue = parseCanonicalProfitNumber(data[key], { field: key });
-            const localValue = parsedValue.ok ? parsedValue.value : null;
-            const calculatedCnyEquiv = localValue !== null && safeRate !== null ? localValue / safeRate : null;
-            const cnyEquiv = calculatedCnyEquiv !== null && Number.isFinite(calculatedCnyEquiv)
-                ? calculatedCnyEquiv
-                : null;
-            const displayValue = editingLocal[key] !== undefined
-                ? editingLocal[key]
-                : localValue !== null ? localValue.toFixed(2) : String(data[key] ?? '');
+            const displayValue = editingLocal[key] ?? (localValue === null
+                ? String(data[key] ?? '')
+                : isPlatformCoupon ? formatLocal(localValue) : localValue.toFixed(2));
             return (
                 <div key={key} className="col-span-1 min-w-0">
-                    <label className="block text-xs font-bold text-muted-foreground mb-0.5 truncate">{inputLabel} ({country})</label>
+                    <label className="block text-xs font-bold text-muted-foreground mb-0.5 truncate" title={`${inputLabel} (${country})`}>{inputLabel} ({country})</label>
                     <div className="relative">
                         <Input
                             key={`${key}-local`}
@@ -315,20 +327,25 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
                             aria-invalid={Boolean(resolvedInputErrors[key])}
                             aria-describedby={resolvedInputErrors[key] ? `${nodeId}-${key}-error` : undefined}
                             onChange={(e) => {
-                                if (key === 'platformCoupon') setEditingPlatformCouponRate(null);
-                                setEditingLocal(prev => ({ ...prev, [key]: e.target.value }));
-                                onUpdate(nodeId, { [key]: e.target.value, ...confirmedHeadFreight(key) });
+                                const draft = e.target.value;
+                                let value: string | number = draft;
+                                if (isPlatformCoupon) {
+                                    const parsed = parseCanonicalProfitNumber(draft, { field: key });
+                                    if (parsed.ok) value = parsed.value;
+                                    setEditingPlatformCouponRate(null);
+                                    setEditingCNY(prev => clearMoneyDraft(prev, key));
+                                }
+                                setEditingLocal(prev => ({ ...prev, [key]: draft }));
+                                onUpdate(nodeId, { [key]: value, ...confirmedHeadFreight(key) });
                             }}
                             onBlur={(e) => {
                                 // Moving to a section toggle should preserve the editing draft.
                                 if (platform === 'tiktok' && e.relatedTarget instanceof HTMLElement
                                     && e.relatedTarget.hasAttribute('data-tiktok-settings-toggle')) return;
+                                setEditingLocal(prev => clearMoneyDraft(prev, key));
+                                // Coupon edits already write the site-currency value on change.
+                                if (isPlatformCoupon) return;
                                 const parsed = parseCanonicalProfitNumber(e.target.value, { field: key });
-                                setEditingLocal(prev => {
-                                    const next = { ...prev };
-                                    delete next[key];
-                                    return next;
-                                });
                                 onUpdate(nodeId, { [key]: parsed.ok ? parsed.value : e.target.value, ...confirmedHeadFreight(key) });
                             }}
                             onFocus={(e) => e.target.select()}
@@ -338,24 +355,17 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
                         />
                     </div>
                     {resolvedInputErrors[key] && <div id={`${nodeId}-${key}-error`} className="text-[10px] text-danger font-bold mt-0.5 px-1">{resolvedInputErrors[key]}</div>}
-                    {cnyEquiv !== null && (
-                        <div className="text-[10px] text-primary font-bold text-right mt-0.5 px-1">
-                            ≈ {cnyEquiv.toFixed(2)} CNY
+                    {formattedCNY !== null && localValue !== 0 && (
+                        <div className="profit-node-money-equivalent text-[10px] text-primary font-bold text-right mt-0.5 px-1">
+                            ≈ {formattedCNY} CNY
                         </div>
                     )}
                 </div>
             );
         }
         if (isMoney) {
-            const parsedValue = parseCanonicalProfitNumber(data[key], { field: key });
-            const localValue = parsedValue.ok ? parsedValue.value : null;
-            const calculatedCnyValue = localValue !== null && safeRate !== null ? localValue / safeRate : null;
-            const cnyValue = calculatedCnyValue !== null && Number.isFinite(calculatedCnyValue)
-                ? calculatedCnyValue
-                : null;
-            const displayValue = editingCNY[key] !== undefined
-                ? editingCNY[key]
-                : cnyValue !== null ? cnyValue.toFixed(2) : String(data[key] ?? '');
+            const couponNeedsRate = isPlatformCoupon && safeRate === null;
+            const displayValue = couponNeedsRate ? '' : editingCNY[key] ?? formattedCNY ?? String(data[key] ?? '');
             return (
                 <div key={key} className="col-span-1 min-w-0">
                     <label className="block text-xs font-bold text-muted-foreground mb-0.5 truncate" title={`${inputLabel} (CNY)`}>{inputLabel} (CNY)</label>
@@ -366,10 +376,15 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
                             name={key}
                             value={displayValue}
                             step="any"
+                            disabled={couponNeedsRate}
                             aria-invalid={Boolean(resolvedInputErrors[key])}
                             aria-describedby={resolvedInputErrors[key] ? `${nodeId}-${key}-error` : undefined}
                             onChange={(e) => {
-                                if (key === 'platformCoupon') setEditingPlatformCouponRate(null);
+                                if (couponNeedsRate) return;
+                                if (isPlatformCoupon) {
+                                    setEditingPlatformCouponRate(null);
+                                    setEditingLocal(prev => clearMoneyDraft(prev, key));
+                                }
                                 setEditingCNY(prev => ({ ...prev, [key]: e.target.value }));
                                 const parsed = parseCanonicalProfitNumber(e.target.value, { field: key });
                                 onUpdate(nodeId, {
@@ -380,12 +395,9 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
                             onBlur={(e) => {
                                 if (platform === 'tiktok' && e.relatedTarget instanceof HTMLElement
                                     && e.relatedTarget.hasAttribute('data-tiktok-settings-toggle')) return;
+                                setEditingCNY(prev => clearMoneyDraft(prev, key));
+                                if (isPlatformCoupon) return;
                                 const parsed = parseCanonicalProfitNumber(e.target.value, { field: key });
-                                setEditingCNY(prev => {
-                                    const next = { ...prev };
-                                    delete next[key];
-                                    return next;
-                                });
                                 onUpdate(nodeId, {
                                     [key]: parsed.ok && safeRate !== null ? parsed.value * safeRate : e.target.value,
                                     ...confirmedHeadFreight(key),
@@ -398,8 +410,8 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
                         />
                     </div>
                     {resolvedInputErrors[key] && <div id={`${nodeId}-${key}-error`} className="text-[10px] text-danger font-bold mt-0.5 px-1">{resolvedInputErrors[key]}</div>}
-                    {localValue !== null && (
-                        <div className="text-[10px] text-success font-bold text-right mt-0.5 flex items-center justify-end gap-1 px-1">
+                    {localValue !== null && localValue !== 0 && (
+                        <div className="profit-node-money-equivalent text-[10px] text-success font-bold text-right mt-0.5 flex items-center justify-end gap-1 px-1">
                             <span>≈ {formatLocal(localValue)} {country}</span>
                         </div>
                     )}
@@ -452,8 +464,10 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
             min: 0,
             max: 100,
         }), [editingPlatformCouponRate]);
+    const invalidCouponRateDraft = parsedEditingCouponRate?.ok === false;
+    const results = invalidCouponRateDraft ? null : preview.result;
     const platformCouponRateInvalid = (
-        parsedEditingCouponRate?.ok === false
+        invalidCouponRateDraft
         || Boolean(resolvedInputErrors.platformCouponRate)
         || Boolean(resolvedInputErrors.platformCoupon)
     );
@@ -474,7 +488,7 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
 
     const renderPlatformCouponRateInput = () => (
         <div key="platformCouponRate" className="col-span-1 min-w-0">
-            <label className="block text-xs font-bold text-muted-foreground mb-0.5 truncate">
+            <label className="block text-xs font-bold text-muted-foreground mb-0.5 truncate" title={t.inputs.platformCouponRate}>
                 {t.inputs.platformCouponRate}
             </label>
             <div className="relative">
@@ -500,7 +514,11 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
                             couponRevenueResult.value,
                             safeRate,
                         );
-                        if (amount !== null) onUpdate(nodeId, { platformCoupon: amount });
+                        if (amount !== null) {
+                            setEditingLocal(prev => clearMoneyDraft(prev, 'platformCoupon'));
+                            setEditingCNY(prev => clearMoneyDraft(prev, 'platformCoupon'));
+                            onUpdate(nodeId, { platformCoupon: amount });
+                        }
                     }}
                     onBlur={event => {
                         if (platform === 'tiktok' && event.relatedTarget instanceof HTMLElement
@@ -603,7 +621,7 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
         return <div className="space-y-2 mb-3">
             {showHead && <>
                 <p className="text-xs text-muted-foreground">{t.tiktok.usHeadFreightHint}</p>
-                <div className="grid grid-cols-2 gap-x-3 gap-y-2">{renderInput('usHeadFreightFee')}{renderInput('usHeadFreightRatePerKg')}</div>
+                <div className="profit-node-fields">{renderInput('usHeadFreightFee')}{renderInput('usHeadFreightRatePerKg')}</div>
                 <label className="flex items-center gap-2 text-xs text-muted-foreground">
                     <Checkbox name="usHeadFreightConfigured" checked={Number(data.usHeadFreightConfigured) === 1}
                         aria-invalid={Boolean(resolvedInputErrors.usHeadFreightConfigured)} aria-describedby={resolvedInputErrors.usHeadFreightConfigured ? `${nodeId}-usHeadFreightConfigured-error` : undefined}
@@ -618,9 +636,9 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
             {(live || resolvedInputErrors.usDestinationRegion) && renderUSSelect('usDestinationRegion', t.tiktok.usRegion, [
                 [0, t.tiktok.usRegionUnconfirmed], [1, t.tiktok.usRegionContiguous], [2, t.tiktok.usRegionOther],
             ])}
-            <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+            <div className="profit-node-fields">
                 {['usPackageLengthCm', 'usPackageWidthCm', 'usPackageHeightCm'].filter(key => live || resolvedInputErrors[key]).map(renderInput)}
-                {(live || resolvedInputErrors.usShippingDate) && <div className="col-span-2">
+                {(live || resolvedInputErrors.usShippingDate) && <div className="col-span-full">
                     <label htmlFor={`${nodeId}-usShippingDate`} className="block text-xs font-bold text-muted-foreground mb-0.5">{t.tiktok.usShippingDate}</label>
                     <Input id={`${nodeId}-usShippingDate`} name="usShippingDate" type="date" min={live ? '2026-09-21' : undefined} max={live ? '2027-01-17' : undefined} value={dateValue}
                         aria-invalid={Boolean(resolvedInputErrors.usShippingDate)} aria-describedby={resolvedInputErrors.usShippingDate ? `${nodeId}-usShippingDate-error` : undefined}
@@ -669,7 +687,7 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
         </div>}
     </> : null;
 
-    const renderTiktokSettings = () => <div className="p-3 space-y-2">
+    const renderTiktokSettings = () => <div className="space-y-2 p-2.5 lg:py-1">
         {!policyState.invalid && !isTiktok && <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-muted-foreground">
             <span>{t.tiktok.compactLegacy}</span>
             <Button variant="ghost" size="sm" type="button" onClick={() => onUpgrade?.(nodeId)} disabled={!onUpgrade}
@@ -679,7 +697,7 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
             <span>{t.tiktok.compactUpgradePreview}</span>
             <Button variant="ghost" size="sm" type="button" className="font-bold underline" onClick={() => onCancelUpgrade?.(nodeId)}>{t.tiktok.cancelUpgrade}</Button>
         </div>}
-        <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+        <div className="profit-node-fields">
             {renderBaseInputs()}
             {(isTiktok || resolvedInputErrors.affiliateCommissionRate) && renderInput('affiliateCommissionRate')}
             {config.fields.services.includes('warehouseOperationFee') && renderInput('warehouseOperationFee')}
@@ -697,29 +715,27 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
             {resolvedInputErrors.shippingCalculationMode && <p role="alert" className="mb-2 text-xs text-danger">{resolvedInputErrors.shippingCalculationMode}</p>}
             {renderUSLogisticsSettings()}
             {renderUSDirectSettings()}
-            <div className="grid grid-cols-2 gap-x-3 gap-y-2">{logisticsInputs.map(renderInput)}</div>
+            <div className="profit-node-fields">{logisticsInputs.map(renderInput)}</div>
         </TiktokSettingsGroup>
         <TiktokSettingsGroup title={t.tiktok.groupServices} summary={servicesSummary} hasError={hasFieldError(serviceKeys)}>
             <div className="space-y-3">
                 {renderTiktokPresetControls()}
-                <div className="grid grid-cols-2 gap-x-3 gap-y-2">{serviceInputs.map(renderInput)}</div>
+                <div className="profit-node-fields">{serviceInputs.map(renderInput)}</div>
             </div>
         </TiktokSettingsGroup>
     </div>;
 
     return (
-        <div data-profit-node={nodeId} className={`min-w-0 w-full border-2 ${config.colors.border} rounded-xl bg-card shadow-sm flex flex-col overflow-hidden transition-all hover:shadow-md`}>
+        <div data-profit-node={nodeId} className={`profit-node-card min-w-0 w-full border-2 ${config.colors.border} rounded-xl bg-card shadow-sm flex flex-col overflow-hidden transition-shadow hover:shadow-md`}>
             {/* Header */}
-            <div data-profit-section="header" className={`${config.colors.bg} dark:bg-muted/50 px-3 py-2 flex items-start justify-between gap-2 border-b ${config.colors.border}`}>
-                <div className="min-w-0 flex flex-col">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div data-profit-section="header" className={`${config.colors.bg} dark:bg-muted/50 px-2.5 py-1 flex items-center justify-between gap-2 border-b ${config.colors.border}`}>
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                         <span className={`px-2 py-0.5 rounded text-[10px] font-bold text-primary-foreground bg-primary`}>
                             {t.matrix.platforms[platform] || config.name}
                         </span>
                         <span className="min-w-0 break-words text-sm font-black text-foreground tracking-tight">{siteName}</span>
-                    </div>
                     {nodeName && (
-                        <div className="max-w-full break-words text-[11px] text-muted-foreground font-bold mt-1 bg-muted/50 px-1.5 py-0.5 rounded border border-border/50 inline-block w-fit">
+                        <div className="max-w-full break-words text-[11px] text-muted-foreground font-bold bg-muted/50 px-1.5 py-0.5 rounded border border-border/50">
                             {nodeName}
                         </div>
                     )}
@@ -727,7 +743,7 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
                         {t.targetPricing.basisBadge}
                     </span>}
                 </div>
-                <Button variant="ghost" size="sm" aria-label={t.templates.delete} onClick={() => onDelete(nodeId)} className="shrink-0 p-2 text-muted-foreground hover:text-red-500 transition-colors">
+                <Button variant="ghost" size="sm" aria-label={t.templates.delete} onClick={() => onDelete(nodeId)} className="h-7 shrink-0 p-1.5 text-muted-foreground hover:text-red-500 transition-colors">
                     <Trash2 size={16} />
                 </Button>
             </div>
@@ -749,8 +765,8 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
 
             {/* Configurable Inputs Block */}
             <div data-profit-section="controls" className="min-w-0">
-                {platform === 'tiktok' ? renderTiktokSettings() : <div className="p-3">
-                    <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+                {platform === 'tiktok' ? renderTiktokSettings() : <div className="p-2.5 lg:py-1">
+                    <div className="profit-node-fields">
                         {renderBaseInputs()}
                         {useTemplateShipping && config.fields.shipping.map(renderInput)}
 
@@ -763,34 +779,14 @@ export const PlatformCard: React.FC<PlatformCardProps> = ({
                 </div>}
             </div>
 
-            {preview.errors.length > 0 && (
+            {(preview.errors.length > 0 || invalidCouponRateDraft) && (
                 <div role="alert" className="border-t border-rose-100 bg-destructive/10 px-4 py-2 text-[11px] font-bold text-danger">
                     {t.errors.inputValidationFailed}
                 </div>
             )}
 
-            {/* Results Block */}
-            {results && (
-                <div data-profit-section="footer" className="border-t border-border bg-gradient-to-b from-muted to-card pb-3 rounded-b-2xl">
-                    {/* Save Template Action */}
-                    <div className="px-4 pt-3 pb-1 flex gap-2">
-                        <Input
-                            type="text"
-                            placeholder={t.matrix.templateName}
-                            value={templateName}
-                            onChange={(e) => setTemplateName(e.target.value)}
-                            className="min-w-0 flex-1 text-xs px-3 py-2 border border-border rounded-lg outline-none focus:border-primary transition-colors"
-                        />
-                        <Button variant="default" size="sm"
-                            onClick={() => { onSaveTemplate(nodeId, templateName); setTemplateName(''); }}
-                            disabled={!templateName}
-                            className="disabled:bg-slate-300 px-4 text-xs font-bold transition-colors"
-                        >
-                            {t.matrix.saveTemplate}
-                        </Button>
-                    </div>
-                </div>
-            )}
+            <ProfitNodeTemplateActions nodeId={nodeId} strings={t.matrix} saving={isSavingTemplate} canSave={Boolean(results)}
+                onSaveTemplate={onSaveTemplate} update={updateTemplate} />
         </div>
     );
 };

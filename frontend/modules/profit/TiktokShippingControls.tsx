@@ -71,7 +71,7 @@ export const TiktokShippingControls: React.FC<TiktokShippingControlsProps> = ({
             <p className="text-xs text-muted-foreground">{t.compactTemplateShippingHint}</p>
             <Button variant="ghost" size="sm" type="button" onClick={switchToManual} className="text-xs font-bold text-primary underline">{t.switchManualShipping}</Button>
         </div>}
-        {mode === 2 && <div className="grid grid-cols-2 gap-x-3 gap-y-2">{renderInput('manualShippingFee')}</div>}
+        {mode === 2 && <div className="profit-node-fields">{renderInput('manualShippingFee')}</div>}
         {isUS && mode === 4 && <>
             {quote ? <>
                 <p className="text-sm font-bold text-primary">{t.usTotalShippingQuote}: {formatAmount(quote.amountLocal, quote.amountCNY)}</p>

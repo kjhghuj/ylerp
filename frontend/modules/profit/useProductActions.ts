@@ -31,6 +31,7 @@ import {
     type AtomicProductTemplateSaveResponse,
 } from './productTemplateAtomic';
 import { detachProductTemplateLinks } from './productTemplateSync';
+import { matchesActiveSite } from '../productTemplateImport';
 import {
     normalizeProfitGlobalInputs,
     normalizeSiteInputs,
@@ -97,6 +98,8 @@ export const useProductActions = (
     const [inputErrors, setInputErrors] = useState<ProfitInputError[]>([]);
     const [draftInputErrors, setDraftInputErrors] = useState<ProfitInputError[]>([]);
     const [isSaving, setIsSaving] = useState(false);
+    const [isSavingTemplate, setIsSavingTemplate] = useState(false);
+    const savingTemplateRef = useRef(false);
     const [tiktokUpgradeDrafts, setTiktokUpgradeDrafts] = useState<Record<string, { source: PlatformNode; node: PlatformNode }>>({});
     const savingRef = useRef(false);
     const [identityConfirmation, setIdentityConfirmation] = useState<ProductIdentityConfirmation | null>(null);
@@ -322,23 +325,46 @@ export const useProductActions = (
         return true;
     };
 
-    const handleSaveTemplate = async (nodeId: string, templateName: string) => {
+    const getNodeTemplateUpdateTarget = (node: PlatformNode) => {
+        if (node.persistedData?.kind === 'invalid') return;
+        if (node.productId && node.productId === editingProductId && node.productTemplateLinkId) {
+            return { kind: 'product' as const, id: node.productTemplateLinkId, productId: node.productId,
+                name: node.name || t.matrix.platforms[node.platform] || node.platform };
+        }
+        if (!node.templateId || node.productId || node.productTemplateLinkId) return;
+        const template = allTemplates.find(template => template.id === node.templateId
+            && !template.productId
+            && (template.platform || 'other') === node.platform
+            && matchesActiveSite(template.country, node.currency));
+        if (template?.id) return { kind: 'shared' as const, id: template.id, name: template.name };
+    };
+
+    const saveNodeTemplate = async (nodeId: string, newTemplateName?: string): Promise<boolean> => {
+        if (savingTemplateRef.current || savingRef.current) return false;
         const node = nodes.find(n => n.id === nodeId);
-        if (!node) return;
+        if (!node) return false;
         if (node.persistedData?.kind === 'invalid') {
             showToast(t.errors.templateSaveFailed, 'error');
-            return;
+            return false;
         }
-        if (blockGraphSaveWhenInvalid([node])) return;
+        const updating = newTemplateName === undefined;
+        const existingTarget = getNodeTemplateUpdateTarget(node);
+        const target = updating ? existingTarget : undefined;
+        if (updating && !target) {
+            showToast(t.errors.templateSaveFailed, 'error');
+            return false;
+        }
+        const templateName = target?.name ?? newTemplateName?.trim();
+        if (!templateName || blockGraphSaveWhenInvalid([node])) return false;
         const prepared = prepareGraphNodeForSave(node);
         if (prepared.ok === false) {
             showToast(t.errors.graphDraftInvalid, 'error');
-            return;
+            return false;
         }
         const normalized = normalizeStandardNodesForSave([prepared.node]);
         if (normalized.ok === false) {
             blockSaveWithInputErrors(normalized.errors, node.id);
-            return;
+            return false;
         }
         const vatRate = parseCanonicalProfitNumber(globalInputs.vatRate, { field: 'vatRate' });
         const corporateIncomeTaxRate = parseCanonicalProfitNumber(globalInputs.corporateIncomeTaxRate, {
@@ -367,24 +393,24 @@ export const useProductActions = (
             ...(!isGraphNode && normalizedSite.ok === false ? normalizedSite.errors : []),
             ...couponBudgetErrors,
         ];
-        if (blockSaveWithInputErrors(templateValidationErrors, node.id)) return;
+        if (blockSaveWithInputErrors(templateValidationErrors, node.id)) return false;
         setInputErrors([]);
+        const rawNode = rawNodes.find(candidate => candidate.id === node.id);
         const pendingUpgrade = tiktokUpgradeIds.includes(node.id);
         const templateSaveVersion = draftRef.current.version;
-        if (!pendingUpgrade) setNodes(previous => previous.map(candidate => (
-            candidate.id === node.id ? normalizedNode : candidate
-        )));
         let exchangeRateSnapshot: ExchangeRateSnapshot | undefined;
         if (!isGraphNode) {
             try {
                 exchangeRateSnapshot = createExchangeRateSnapshot(rates[normalizedNode.currency]);
             } catch {
                 showToast(t.errors.rateFetchFailed, 'error');
-                return;
+                return false;
             }
         }
+        savingTemplateRef.current = true;
+        setIsSavingTemplate(true);
         try {
-            const response = await api.post('/templates', buildPlatformNodeTemplatePayload(
+            const payload = buildPlatformNodeTemplatePayload(
                 normalizedNode,
                 templateName,
                 {
@@ -393,17 +419,48 @@ export const useProductActions = (
                 },
                 undefined,
                 exchangeRateSnapshot,
-            ));
-            setAllTemplates(prev => [...prev, response.data]);
-            if (pendingUpgrade && draftRef.current.version === templateSaveVersion) {
-                setNodes(previous => previous.map(candidate => candidate.id === node.id ? normalizedNode : candidate));
-                handleCancelTiktokUpgrade(node.id);
+            );
+            let createdTemplateId: string | undefined;
+            if (target?.kind === 'product') {
+                const path = `/products/${encodeURIComponent(target.productId)}/templates/${encodeURIComponent(target.id)}`;
+                const { data: saved } = await api.put<ProductProfitTemplate>(path, { data: payload.data });
+                if (saved?.id !== target.id || saved.productId !== target.productId) throw new Error('Invalid product template response');
+            } else {
+                const { data: saved } = target
+                    ? await api.put<ProfitTemplate>(`/templates/${encodeURIComponent(target.id)}`, { data: payload.data })
+                    : await api.post<ProfitTemplate>('/templates', payload);
+                if (!saved?.id || (target && saved.id !== target.id)) throw new Error('Invalid template response');
+                setAllTemplates(previous => target
+                    ? previous.map(template => template.id === target.id ? saved : template)
+                    : [...previous, saved]);
+                if (!target && !existingTarget && !node.productId && !node.productTemplateLinkId) createdTemplateId = saved.id;
             }
-            showToast(t.templates.saved);
+
+            const commitUpgrade = pendingUpgrade && draftRef.current.version === templateSaveVersion;
+            if (!pendingUpgrade || commitUpgrade) {
+                // Keep edits made while the request was in flight. A first save can still attach the template.
+                setNodes(previous => previous.map(candidate => {
+                    if (candidate.id !== node.id) return candidate;
+                    const next = candidate === rawNode ? normalizedNode : candidate;
+                    return createdTemplateId && candidate.templateId === node.templateId && !candidate.productId && !candidate.productTemplateLinkId
+                        ? { ...next, templateId: createdTemplateId }
+                        : next;
+                }));
+            }
+            if (commitUpgrade) handleCancelTiktokUpgrade(node.id);
+            showToast(target?.kind === 'product' ? t.templates.productNodeUpdated : target ? t.templates.updated : t.templates.saved);
+            return true;
         } catch {
-            showToast(t.errors.templateDbFailed, 'error');
+            showToast(updating ? t.errors.templateUpdateFailed : t.errors.templateDbFailed, 'error');
+            return false;
+        } finally {
+            savingTemplateRef.current = false;
+            setIsSavingTemplate(false);
         }
     };
+
+    const handleSaveTemplate = (nodeId: string, templateName: string) => saveNodeTemplate(nodeId, templateName);
+    const handleUpdateTemplate = (nodeId: string) => saveNodeTemplate(nodeId);
 
     const handleDeleteTemplate = async (id: string, e: React.MouseEvent) => {
         e.stopPropagation();
@@ -617,7 +674,7 @@ export const useProductActions = (
     };
 
     const saveProduct = async (mode: 'create' | 'update', confirmation?: ProductIdentityConfirmation) => {
-        if (savingRef.current) return;
+        if (savingRef.current || savingTemplateRef.current) return;
         savingRef.current = true;
         setIsSaving(true);
         try {
@@ -650,7 +707,10 @@ export const useProductActions = (
         handleUpdateGraphNodeInputs,
         handleGraphNodeValidationChange,
         handleNodeInputValidationChange,
+        getNodeTemplateUpdateTarget,
         handleSaveTemplate,
+        handleUpdateTemplate,
+        isSavingTemplate,
         handleDeleteTemplate,
         handleSaveProduct,
         handleSaveAsNew,

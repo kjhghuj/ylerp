@@ -659,7 +659,7 @@ describe('useProductActions persistence payloads', () => {
     testState.api.post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const { result } = renderHook(() => useProductActions([], vi.fn(), validExchangeRates, { MYR: { ...DEFAULT_SITE_INPUTS, totalRevenue: 100 } }, vi.fn()));
     act(() => result.current.handleUpgradeTiktok(legacy.id));
-    let save: Promise<void>;
+    let save: Promise<boolean>;
     act(() => { save = result.current.handleSaveTemplate(legacy.id, 'TK race'); });
     act(() => result.current.handleUpdateNode(legacy.id, { affiliateCommissionRate: 15 }));
     await act(async () => { finish!({ data: { id: 'shared' } }); await save!; });

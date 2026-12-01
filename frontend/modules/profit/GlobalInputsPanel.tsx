@@ -67,16 +67,8 @@ export const GlobalInputsPanel: React.FC<GlobalInputsPanelProps> = ({
     const couponTypeId = React.useId();
     const invoiceId = React.useId();
     return (
-    <div className="bg-card border border-border/50 shadow-sm rounded-xl p-3 mb-3 flex-shrink-0">
-        <div className="mb-3 flex flex-col gap-2 border-b border-border pb-2 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-2">
-                <div className="p-1.5 bg-muted rounded text-muted-foreground"><Box size={16} /></div>
-                <div>
-                    <h3 className="text-sm font-extrabold text-foreground uppercase tracking-wide">{t.matrix.globalBase}</h3>
-                    <div className="text-[10px] text-muted-foreground font-bold tracking-widest">{t.matrix.globalBaseDesc}</div>
-                </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
+    <div className="mb-2.5 grid min-w-0 shrink-0 gap-2 rounded-xl border border-border/50 bg-card p-2.5 shadow-sm lg:grid-cols-[minmax(200px,0.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-1.5 lg:content-start lg:border-b-0 lg:border-r lg:pb-0 lg:pr-2">
                 <Button variant="ghost" size="sm"
                     onClick={onReset}
                     className="p-2 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors"
@@ -84,7 +76,7 @@ export const GlobalInputsPanel: React.FC<GlobalInputsPanelProps> = ({
                 >
                     <RotateCcw size={14} />
                 </Button>
-                <div className="flex items-center gap-2 px-3 py-1.5 bg-success-subtle border border-success/20 rounded-lg">
+                <div className="flex max-w-full items-center gap-1.5 rounded-lg border border-success/20 bg-success-subtle px-2 py-0.5">
                         <span className="text-xs font-bold text-success">
                             1 CNY ≈ {formatCurrentRate(currentRate)} {siteCountry}
                         </span>
@@ -121,9 +113,13 @@ export const GlobalInputsPanel: React.FC<GlobalInputsPanelProps> = ({
                         ))}
                     </SelectContent>
                 </Select>
-            </div>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+        <section className="min-w-0">
+        <div className="mb-1.5 flex min-h-8 items-center gap-2">
+            <div className="rounded bg-muted p-1.5 text-muted-foreground"><Box size={14} /></div>
+            <h3 className="text-xs font-extrabold text-foreground">{t.matrix.globalBase}</h3>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <TextInput label={t.inputs.name} name="name" value={globalInputs.name} onChange={onGlobalChange} />
             <TextInput label={t.inputs.sku} name="sku" value={globalInputs.sku} onChange={onGlobalChange} />
             <NumberInput
@@ -156,9 +152,10 @@ export const GlobalInputsPanel: React.FC<GlobalInputsPanelProps> = ({
             <NumberInput label={t.inputs.vat} name="vatRate" value={globalInputs.vatRate} onChange={onGlobalChange} suffix="%" error={inputErrors.vatRate} />
             <NumberInput label={t.inputs.corpTax} name="corporateIncomeTaxRate" value={globalInputs.corporateIncomeTaxRate} onChange={onGlobalChange} suffix="%" error={inputErrors.corporateIncomeTaxRate} />
         </div>
+        </section>
 
-        <div className="mt-3 pt-3 border-t border-border">
-            <div className="flex items-center gap-2 mb-2">
+        <section className="min-w-0 border-t border-border pt-1.5 lg:border-l lg:border-t-0 lg:pl-2 lg:pt-0">
+            <div className="flex items-center gap-2 mb-1.5">
                 <div className="p-1.5 bg-accent rounded text-primary"><Globe size={14} /></div>
                 <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -166,16 +163,14 @@ export const GlobalInputsPanel: React.FC<GlobalInputsPanelProps> = ({
                             {t.matrix.siteParams} ({siteCountry})
                         </h3>
                         {pricingPanel}
+                        <span className="text-[10px] text-muted-foreground">{t.matrix.siteParamsDesc}</span>
                     </div>
-                    <div className="text-[10px] text-muted-foreground font-bold tracking-widest">{t.matrix.siteParamsDesc}</div>
                 </div>
             </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 <NumberInput
                     label={`${t.inputs.totalRevenue} (${useLocalCurrency ? siteCountry : 'CNY'})`}
                     name="totalRevenue"
-                    helperLeft={<BuyerPaidPrices siteInputs={siteInputs} siteCountry={siteCountry}
-                        exchangeRate={rates[siteCountry]} t={t} />}
                     value={siteInputs.totalRevenue}
                     onChange={(e) => onSiteInputChange('totalRevenue', e.target.value)}
                     highlight
@@ -249,7 +244,10 @@ export const GlobalInputsPanel: React.FC<GlobalInputsPanelProps> = ({
                     error={inputErrors.adROI}
                 />
             </div>
-        </div>
+            <div className="mt-1.5 text-[11px] font-bold leading-tight">
+                <BuyerPaidPrices siteInputs={siteInputs} siteCountry={siteCountry} exchangeRate={rates[siteCountry]} t={t} />
+            </div>
+        </section>
     </div>
     );
 };

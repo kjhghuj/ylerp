@@ -53,7 +53,7 @@ const renderBuyerPaidPrice = (
 export const BuyerPaidPrices = ({ siteInputs, siteCountry, exchangeRate, t }: {
     siteInputs: SiteLevelInputs; siteCountry: string; exchangeRate: number; t: typeof translations.zh.profit;
 }) => (
-    <div className="space-y-0.5">
+    <div className="flex flex-wrap gap-x-3 gap-y-0.5">
         <div className="text-primary">{renderBuyerPaidPrice(
             siteInputs.totalRevenue, siteInputs.sellerCoupon, siteInputs.sellerCouponType,
             exchangeRate, siteCountry, t.inputs.buyerPaidPrice,

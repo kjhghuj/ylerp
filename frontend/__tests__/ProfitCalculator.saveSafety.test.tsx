@@ -75,6 +75,125 @@ describe('ProfitCalculator product save safety with the real store', () => {
   });
   afterEach(cleanup);
 
+  it('updates the original node template and reopens it with the new fees', async () => {
+    const original = { id: 'original-template', name: '原费率模板', country: 'MY', platform: 'shopee',
+      data: { ...DEFAULT_NODE_DATA, platformCommissionRate: 5 } };
+    mocks.api.get.mockImplementation(async (url: string) => ({
+      data: url === '/templates?type=profit' ? [original] : url === '/products' ? [productA] : [],
+    }));
+    mocks.api.put.mockImplementation(async (_url, patch) => ({ data: { ...original, ...patch } }));
+    let failUpdate!: (error: Error) => void;
+    mocks.api.put.mockImplementationOnce(() => new Promise((_resolve, reject) => { failUpdate = reject; }));
+    await mount(null);
+    act(() => {
+      store.setProfitSiteInputsMap({ MYR: { ...DEFAULT_SITE_INPUTS, totalRevenue: 100 } });
+    });
+    const openTemplate = () => fireEvent.click(screen.getByRole('button', { name: /原费率模板/ }));
+    fireEvent.click(screen.getByRole('button', { name: '添加计算节点' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /原费率模板/ })).toBeVisible());
+    openTemplate();
+    fireEvent.change(document.querySelector('input[name="platformCommissionRate"]')!, { target: { value: '8.50' } });
+
+    const updateTemplate = screen.getByRole('button', { name: '更新保存' });
+    expect(updateTemplate).toHaveAccessibleDescription('更新模板：原费率模板');
+    fireEvent.click(updateTemplate);
+    expect(updateTemplate).toBeDisabled();
+    fireEvent.click(updateTemplate);
+    expect(mocks.api.put).toHaveBeenCalledTimes(1);
+    await act(async () => failUpdate(new Error('Failed to write')));
+    expect(mocks.showToast).toHaveBeenCalledWith('模板更新失败，请重试', 'error');
+    expect(document.querySelector('input[name="platformCommissionRate"]')).toHaveValue('8.50');
+    fireEvent.click(updateTemplate);
+    await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith('模板已更新'));
+    expect(mocks.api.put).toHaveBeenLastCalledWith('/templates/original-template', {
+      data: expect.objectContaining({ platformCommissionRate: 8.5, exchangeRate: 0.65 }),
+    });
+    expect(mocks.api.post).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '添加计算节点' }));
+    openTemplate();
+    expect(Array.from(document.querySelectorAll<HTMLInputElement>('input[name="platformCommissionRate"]'), input => input.value))
+      .toEqual(['8.50', '8.50']);
+  });
+
+  it('lets an unsaved node update its template after the first successful save', async () => {
+    mocks.api.post.mockImplementation(async (_url, body) => ({ data: { ...body, id: 'new-template' } }));
+    await mount(null);
+    act(() => {
+      store.setProfitNodes({ MYR: [{ id: 'blank', name: '未命名节点', currency: 'MYR', platform: 'shopee', data: { ...DEFAULT_NODE_DATA } }] });
+      store.setProfitSiteInputsMap({ MYR: { ...DEFAULT_SITE_INPUTS, totalRevenue: 100 } });
+    });
+    expect(screen.getByRole('button', { name: '更新保存' })).toBeDisabled();
+    fireEvent.change(screen.getByPlaceholderText('存为新模板名'), { target: { value: '新费率模板' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '更新保存' })).toBeEnabled());
+    expect(store.profitNodes.MYR[0].templateId).toBe('new-template');
+    expect(mocks.api.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('updates a product-linked node through its own link without overwriting the shared template', async () => {
+    const shared = { id: 'shared-template', name: '公共模板', country: 'MYR', platform: 'shopee', data: DEFAULT_NODE_DATA };
+    mocks.api.get.mockImplementation(async (url: string) => ({
+      data: url === '/templates?type=profit' ? [shared] : url === '/products' ? [productA] : [],
+    }));
+    mocks.api.put.mockResolvedValue({ data: { id: 'product-link', productId: productA.id } });
+    await mount();
+    act(() => {
+      store.setProfitNodes({ MYR: [
+        { id: 'linked-copy', templateId: shared.id, productId: productA.id, productTemplateLinkId: 'product-link',
+          name: shared.name, platform: 'shopee', currency: 'MYR', data: { ...DEFAULT_NODE_DATA } },
+        { id: 'standalone', templateId: shared.id, name: shared.name, platform: 'shopee', currency: 'MYR',
+          data: { ...DEFAULT_NODE_DATA } },
+      ] });
+      store.setProfitSiteInputsMap({ MYR: { ...DEFAULT_SITE_INPUTS, totalRevenue: 100 } });
+    });
+    const card = (id: string) => within(document.querySelector<HTMLElement>(`[data-profit-node="${id}"]`)!);
+    expect(card('standalone').getByRole('button', { name: '更新保存' })).toBeEnabled();
+    const linkedUpdate = card('linked-copy').getByRole('button', { name: '更新保存' });
+    expect(linkedUpdate).toHaveAccessibleDescription('更新商品节点：公共模板');
+    fireEvent.change(document.querySelector('[data-profit-node="linked-copy"] input[name="platformCommissionRate"]')!,
+      { target: { value: '6.5' } });
+    fireEvent.click(linkedUpdate);
+    await waitFor(() => expect(linkedUpdate).toBeEnabled());
+    expect(mocks.api.put).toHaveBeenCalledExactlyOnceWith(`/products/${productA.id}/templates/product-link`, {
+      data: expect.objectContaining({ platformCommissionRate: 6.5 }),
+    });
+    expect(mocks.api.post).not.toHaveBeenCalled();
+  });
+
+  it('updates a saved graph profit template through its own template ID', async () => {
+    const timestamp = '2026-09-04T00:00:00Z';
+    const snapshot = {
+      id: 'designer-graph', name: '利润公式', country: 'MYR', platform: 'shopee', type: 'profit',
+      createdAt: timestamp, updatedAt: timestamp,
+      nodes: [
+        { id: 'price', type: 'parameter', position: { x: 0, y: 0 },
+          data: { name: '公式售价', valueType: 'number', min: 0, max: 100, defaultValue: 10 } },
+        { id: 'out', type: 'output', position: { x: 1, y: 0 }, data: { name: '公式结果' } },
+      ],
+      edges: [{ id: 'price-to-out', source: 'price', target: 'out' }],
+    };
+    const template = {
+      id: 'saved-graph-template', name: '已保存的利润公式模板', country: 'MYR', platform: 'shopee',
+      data: { kind: 'graph', schemaVersion: 2, graphTemplateId: snapshot.id, graphTemplateSnapshot: snapshot,
+        graphInputValues: { price: 10 }, graphOutputValues: { out: 10 } },
+    };
+    mocks.api.get.mockImplementation(async (url: string) => ({
+      data: url === '/templates?type=profit' ? [template] : url === '/products' ? [productA] : [],
+    }));
+    mocks.api.put.mockImplementation(async (_url, patch) => ({ data: { ...template, ...patch } }));
+    await mount(null);
+    fireEvent.click(screen.getByRole('button', { name: '添加计算节点' }));
+    fireEvent.click(await screen.findByRole('button', { name: /已保存的利润公式模板/ }));
+    fireEvent.change(screen.getByLabelText('公式售价'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: '更新保存' }));
+    await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith('模板已更新'));
+    expect(mocks.api.put).toHaveBeenCalledExactlyOnceWith('/templates/saved-graph-template', {
+      data: expect.objectContaining({ kind: 'graph', graphTemplateId: 'designer-graph',
+        graphInputValues: { price: 20 }, graphOutputValues: { out: 20 } }),
+    });
+  });
+
   it('applies reverse pricing only to the current site in either currency mode, then saves via the existing API', async () => {
     await mount();
     const node = { id: 'reference', name: 'Reference', currency: 'MYR', platform: 'shopee' as const, data: { ...DEFAULT_NODE_DATA } };

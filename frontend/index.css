@@ -232,7 +232,35 @@ input, select, textarea, button, [role="button"] {
   transition-timing-function: ease;
 }
 
-/* Profit tools retain wheel, touch and keyboard scrolling without visible rails. */
+.profit-node-grid {
+  grid-auto-flow: column;
+  grid-auto-columns: min(100%, 368px);
+  overscroll-behavior-inline: contain;
+}
+
+.profit-node-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.375rem 0.5rem;
+}
+
+.profit-node-card {
+  container: profit-node / inline-size;
+}
+
+@container profit-node (min-width: 355px) {
+  .profit-node-metrics { flex-direction: row; justify-content: space-between; text-align: left; }
+  .profit-node-metrics .profit-node-badges { justify-content: flex-end; }
+}
+
+@media (min-width: 1024px) {
+  .profit-node-fields { row-gap: 0.25rem; }
+  .profit-node-fields label { line-height: 0.875rem; }
+  .profit-node-fields input { height: 1.875rem; }
+  .profit-node-money-equivalent { line-height: 0.75rem; }
+}
+
+/* Profit tools keep wheel, touch and keyboard scrolling available on smaller screens. */
 .profit-scroll-surface,
 .profit-scroll-surface *,
 .profit-dialog,

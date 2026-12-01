@@ -92,7 +92,7 @@ describe('GlobalInputsPanel strict percent-coupon helper', () => {
       siteInputs={{ ...DEFAULT_SITE_INPUTS, totalRevenue: 100 }} />);
     const field = container.querySelector('input[name="totalRevenue"]')!.parentElement!.parentElement!;
     const storefront = screen.getByText(`跨境买家实付价格：${price} CNY / ${localPrice} ${currency}`);
-    expect(field).toContainElement(storefront);
+    expect(field.closest('section')).toContainElement(storefront);
     expect(storefront.parentElement).toHaveClass('text-orange-600');
     expect(field).toHaveTextContent(`≈ ${currency === 'IDR' ? '150' : '150.00'} ${currency}`);
   });

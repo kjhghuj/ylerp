@@ -6,7 +6,7 @@ import api from '../src/api';
 import { useToast } from '../components/Toast';
 
 import { PlatformCard } from './PlatformCard';
-import { ProfitTemplate, SiteLevelInputs, DEFAULT_SITE_INPUTS } from './profit/types';
+import { ProfitTemplate, SiteLevelInputs, DEFAULT_SITE_INPUTS, type PlatformNode } from './profit/types';
 import type { NodeGraphTemplate } from './profit/nodeGraphTypes';
 import { useProfitImport } from './profit/useProfitImport';
 import { useProductActions } from './profit/useProductActions';
@@ -17,6 +17,7 @@ import { GraphTemplateCard } from './profit/GraphTemplateCard';
 import { InvalidTemplateCard } from './profit/InvalidTemplateCard';
 import { ProductIdentityDialog } from './profit/ProductIdentityDialog';
 import { TargetPricingPanel } from './profit/TargetPricingPanel';
+import { ProfitNodeTemplateActions } from './profit/ProfitNodeTemplateActions';
 import { PlatformType } from '../platformConfig';
 
 export const ProfitCalculator: React.FC = () => {
@@ -89,19 +90,28 @@ export const ProfitCalculator: React.FC = () => {
     const {
         nodes, handleGlobalChange, handleUpdateNode, handleDeleteNode,
         handleAddNodeFromTemplate, handleAddNodeFromGraphTemplate, handleAddBlankNode,
-        handleUpdateGraphNodeInputs, handleGraphNodeValidationChange, handleSaveTemplate,
+        handleUpdateGraphNodeInputs, handleGraphNodeValidationChange, handleSaveTemplate, handleUpdateTemplate,
+        getNodeTemplateUpdateTarget, isSavingTemplate,
         handleNodeInputValidationChange, handleDeleteTemplate, handleSaveProduct, inputErrors, clearInputError,
         handleSaveAsNew, handleConfirmIdentityUpdate, handleCancelIdentityUpdate,
         handleReset, editingProduct, pendingIdentityConfirmation, isSaving,
         nodeDraftErrors,
         tiktokUpgradeIds, handleUpgradeTiktok, handleCancelTiktokUpgrade,
     } = useProductActions(allTemplates, setAllTemplates, rates, profitSiteInputsMap, setProfitSiteInputsMap);
+    const getTemplateUpdateAction = (node: PlatformNode) => {
+        const target = getNodeTemplateUpdateTarget(node);
+        if (!target) return;
+        const label = target.kind === 'product' ? t.matrix.updateProductNodeTarget : t.matrix.updateTemplateTarget;
+        return { label: label.replace('{name}', target.name), onSave: handleUpdateTemplate };
+    };
 
     const formatInputError = (error: (typeof inputErrors)[number]): string => {
         switch (error.code) {
             case 'required': return t.errors.inputRequired;
             case 'min': return t.errors.inputMin.replace('{min}', String(error.min));
-            case 'max': return t.errors.inputMax.replace('{max}', String(error.max));
+            case 'max': return error.field.endsWith('.platformCoupon')
+                ? t.errors.platformCouponBudget
+                : t.errors.inputMax.replace('{max}', String(error.max));
             case 'invalid_enum': return t.errors.inputEnum;
             default: return t.errors.inputFinite;
         }
@@ -120,13 +130,10 @@ export const ProfitCalculator: React.FC = () => {
     return (
         <div className="profit-workspace flex min-h-full min-w-0 flex-col">
             {/* Header Bar */}
-            <div className="px-3 py-2 bg-card rounded-xl shadow-sm border border-border/50 mb-2 flex flex-wrap gap-2 justify-between items-center shrink-0 z-20">
+            <div className="px-3 py-1.5 bg-card rounded-xl shadow-sm border border-border/50 mb-1.5 flex flex-wrap gap-2 justify-between items-center shrink-0 z-20">
                 <div className="flex items-center gap-3 text-foreground">
-                    <div className="p-2 bg-primary rounded-lg text-primary-foreground shadow-lg"><Calculator size={18} /></div>
-                    <div>
-                        <h2 className="text-sm font-black tracking-wide uppercase">{t.matrix.title}</h2>
-                        <div className="text-[11px] text-muted-foreground font-bold uppercase tracking-widest mt-0.5">{t.matrix.subtitle}</div>
-                    </div>
+                    <div className="p-1.5 bg-primary rounded-lg text-primary-foreground"><Calculator size={16} /></div>
+                    <h2 className="text-sm font-black tracking-wide">{t.matrix.title}</h2>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
@@ -146,12 +153,12 @@ export const ProfitCalculator: React.FC = () => {
                     />
 
                     {editingProductId && (
-                        <Button variant="ghost" size="sm" type="button" onClick={() => { void handleSaveAsNew(); }} disabled={isSaving}
+                        <Button variant="ghost" size="sm" type="button" onClick={() => { void handleSaveAsNew(); }} disabled={isSaving || isSavingTemplate}
                             className="rounded-lg border border-blue-200 bg-card px-3 py-1.5 text-xs font-bold text-primary disabled:opacity-50">
                             {t.saveIdentity.saveAsNew}
                         </Button>
                     )}
-                    <Button variant="default" size="sm" type="button" onClick={() => { void handleSaveProduct(); }} disabled={isSaving}
+                    <Button variant="default" size="sm" type="button" onClick={() => { void handleSaveProduct(); }} disabled={isSaving || isSavingTemplate}
                         aria-busy={isSaving}
                         className="text-xs font-bold py-1.5 px-4 flex items-center gap-1.5 transition disabled:opacity-50">
                         <Save size={14} /> <span>{editingProductId ? t.matrix.updateLibrary : t.matrix.saveToLibrary}</span>
@@ -159,7 +166,7 @@ export const ProfitCalculator: React.FC = () => {
                 </div>
             </div>
 
-            <p className="mb-2 break-words text-xs text-muted-foreground" role="status">
+            <p className="mb-1.5 break-words text-xs text-muted-foreground" role="status">
                 {editingProductId
                     ? editingProduct
                         ? `${t.saveIdentity.editing} ${editingProduct.name} · ${editingProduct.sku}`
@@ -214,17 +221,16 @@ export const ProfitCalculator: React.FC = () => {
                     }} />}
             />
 
-            {/* Responsive node comparison: every card stays in the page flow. */}
-            <div className="grid min-w-0 items-start gap-3"
-                style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))' }}>
-                {nodes.length === 0 ? (
-                    <div className="col-span-full flex min-h-40 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/50 p-4 text-center text-muted-foreground">
-                        <Building size={48} className="mb-4 opacity-20" />
-                        <p className="font-bold">{t.matrix.nodeEmpty}</p>
-                        <p className="text-sm mt-1">{t.matrix.nodeEmptyDesc}</p>
-                    </div>
-                ) : (
-                    nodes.map(node => node.persistedData?.kind === 'invalid' ? (
+            {nodes.length === 0 ? (
+                <div className="flex min-h-40 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/50 p-4 text-center text-muted-foreground">
+                    <Building size={48} className="mb-4 opacity-20" />
+                    <p className="font-bold">{t.matrix.nodeEmpty}</p>
+                    <p className="text-sm mt-1">{t.matrix.nodeEmptyDesc}</p>
+                </div>
+            ) : (
+                <div role="region" aria-label={t.matrix.nodeList} tabIndex={nodes.length > 1 ? 0 : undefined}
+                    className="profit-node-grid relative grid min-w-0 items-start gap-2.5 overflow-x-auto focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                    {nodes.map(node => node.persistedData?.kind === 'invalid' ? (
                         <InvalidTemplateCard
                             key={node.id}
                             node={node}
@@ -238,6 +244,9 @@ export const ProfitCalculator: React.FC = () => {
                             onValidationChange={handleGraphNodeValidationChange}
                             onDelete={handleDeleteNode}
                             errorLabels={t.graphErrors}
+                            renderTemplateActions={canSave => <ProfitNodeTemplateActions nodeId={node.id} strings={t.matrix}
+                                saving={isSavingTemplate || isSaving} canSave={canSave} onSaveTemplate={handleSaveTemplate}
+                                update={getTemplateUpdateAction(node)} />}
                         />
                     ) : (
                         <PlatformCard
@@ -264,12 +273,14 @@ export const ProfitCalculator: React.FC = () => {
                             onUpdate={handleUpdateNode}
                             onDelete={handleDeleteNode}
                             onSaveTemplate={handleSaveTemplate}
+                            updateTemplate={getTemplateUpdateAction(node)}
+                            isSavingTemplate={isSavingTemplate || isSaving}
                             onInputValidationChange={handleNodeInputValidationChange}
                             useLocalCurrency={useLocalCurrency}
                         />
-                    ))
-                )}
-            </div>
+                    ))}
+                </div>
+            )}
         </div>
     );
 };
